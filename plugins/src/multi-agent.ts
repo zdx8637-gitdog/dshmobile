@@ -477,8 +477,37 @@ export function installMultiAgent(ctx: any, deps: Deps): boolean {
                   const dispatchedAt = Date.now();
                   let softNotified = false;
                   let consecutiveErrors = 0;
-                  // ⚠ 事件驱动：只认 history 里 seq>baseSeq 的 turn/end。
-                  //   网络抖动（409/超时/瞬时缺行）**不**当作任务失败，累计到阈值才报 remote-unreachable。
+                  let tailSupported = true;
+
+                  /** 回合结束后取一次历史，解析最终报告；未结束返回 null。 */
+                  const finishFromHistory = async (maxMessages: number): Promise<any | null> => {
+                    const hj = await rpc(deviceId, "sessions.history", {
+                      sessionId: activeSid,
+                      maxMessages,
+                    });
+                    const innerH = hj?.data ?? hj;
+                    const events: any[] = innerH?.data?.events ?? innerH?.events ?? [];
+                    const fresh = events.filter((e) => Number(e?.seq) > baseSeq);
+                    const endItem = [...fresh].reverse().find((e) => (e?.event ?? e)?.type === "turn/end");
+                    if (!endItem) {
+                      const partial = lastAssistantText(fresh);
+                      if (partial) {
+                        handle.updateProgress(`running; last: ${partial.slice(0, 60).replace(/\s+/g, " ")}`);
+                      }
+                      return null;
+                    }
+                    const endEv = endItem?.event ?? endItem;
+                    const reason = String(endEv?.data?.reason?.kind ?? "unknown");
+                    const report = lastAssistantText(fresh);
+                    if (report) handle.append("\n" + report);
+                    if (reason === "completed") {
+                      if (!report) handle.append("\n(本轮没有文本回复)");
+                      return { status: "completed" };
+                    }
+                    return { status: "failed", detail: `turn-${reason}` };
+                  };
+
+                  // 优先 sessions.tail（约 100 字节/次）；老桥不支持时退回历史轮询（10s / 6 条）。
                   while (true) {
                     if (ac.signal.aborted) {
                       await rpc(deviceId, "sessions.interrupt", { sessionId: activeSid }).catch(() => {});
@@ -512,49 +541,56 @@ export function installMultiAgent(ctx: any, deps: Deps): boolean {
                         handle.append(`[soft-timeout] notify failed: ${String(err?.message ?? err)}\n`);
                       }
                     }
-                    await sleep(2000);
 
-                    let events: any[] = [];
+                    if (tailSupported) {
+                      try {
+                        const tail = await rpc(deviceId, "sessions.tail", { sessionId: activeSid }, 15000);
+                        if (
+                          tail?.error?.code === "UNSUPPORTED" ||
+                          /not implemented|UNSUPPORTED/i.test(String(tail?.error?.message ?? ""))
+                        ) {
+                          tailSupported = false;
+                          handle.append("[tail] remote bridge does not support sessions.tail; fallback to history polling\n");
+                        } else {
+                          consecutiveErrors = 0;
+                          const endSeq = Number(tail?.lastTurnEndSeq) || 0;
+                          const tailSeq = Number(tail?.seq) || 0;
+                          // 快回合可能在订阅前就结束：seq 前进且已空闲时也校一次历史
+                          const maybeDone =
+                            endSeq > baseSeq || (tail?.running === false && tailSeq > baseSeq);
+                          if (maybeDone) {
+                            const res = await finishFromHistory(12);
+                            if (res) return res;
+                          }
+                          await sleep(3000);
+                          continue;
+                        }
+                      } catch (err: any) {
+                        consecutiveErrors += 1;
+                        const msg = String(err?.message ?? err);
+                        const offline = /device is offline|HTTP 409/i.test(msg);
+                        handle.updateProgress(`${offline ? "device offline" : "tail error"} x${consecutiveErrors}; waiting`);
+                        if (consecutiveErrors >= 15) {
+                          return { status: "failed", detail: `remote-unreachable: ${msg}` };
+                        }
+                        await sleep(3000);
+                        continue;
+                      }
+                    }
+
+                    // 老桥兜底：10 秒一次、6 条消息
+                    await sleep(10000);
                     try {
-                      const hj = await rpc(deviceId, "sessions.history", {
-                        sessionId: activeSid,
-                        maxMessages: 12,
-                      });
-                      const innerH = hj?.data ?? hj;
-                      events = innerH?.data?.events ?? innerH?.events ?? [];
+                      const res = await finishFromHistory(6);
+                      if (res) return res;
                       consecutiveErrors = 0;
                     } catch (err: any) {
                       consecutiveErrors += 1;
                       const msg = String(err?.message ?? err);
-                      const offline = /device is offline|HTTP 409/i.test(msg);
-                      handle.updateProgress(
-                        `${offline ? "device offline" : "history error"} x${consecutiveErrors}; waiting`,
-                      );
                       if (consecutiveErrors >= 15) {
                         return { status: "failed", detail: `remote-unreachable: ${msg}` };
                       }
-                      continue;
                     }
-
-                    const fresh = events.filter((e) => Number(e?.seq) > baseSeq);
-                    const endItem = [...fresh].reverse().find((e) => (e?.event ?? e)?.type === "turn/end");
-                    if (!endItem) {
-                      const partial = lastAssistantText(fresh);
-                      if (partial) {
-                        handle.updateProgress(`running; last: ${partial.slice(0, 60).replace(/\s+/g, " ")}`);
-                      }
-                      continue;
-                    }
-
-                    const endEv = endItem?.event ?? endItem;
-                    const reason = String(endEv?.data?.reason?.kind ?? "unknown");
-                    const report = lastAssistantText(fresh);
-                    if (report) handle.append("\n" + report);
-                    if (reason === "completed") {
-                      if (!report) handle.append("\n(本轮没有文本回复)");
-                      return { status: "completed" };
-                    }
-                    return { status: "failed", detail: `turn-${reason}` };
                   }
                 } catch (err: any) {
                   return { status: "failed", detail: String(err?.message ?? err) };

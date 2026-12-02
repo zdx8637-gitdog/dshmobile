@@ -16,7 +16,7 @@ function e2eeDebug(msg) {
   }
 }
 
-const READ_ONLY_TYPES = new Set(["sessions.list", "sessions.history", "session.models", "commands.list", "events.subscribe", "events.unsubscribe", "workspace.list", "host.listDirectory", "host.listDrives", "speech.status", "speech.chunk", "speech.transcribe", "jobs.list", "jobs.follow"]);
+const READ_ONLY_TYPES = new Set(["sessions.list", "sessions.history", "sessions.tail", "session.models", "commands.list", "events.subscribe", "events.unsubscribe", "workspace.list", "host.listDirectory", "host.listDrives", "speech.status", "speech.chunk", "speech.transcribe", "jobs.list", "jobs.follow"]);
 const WRITE_TYPES = new Set(["sessions.create", "sessions.run", "sessions.interrupt", "sessions.steer", "session.selectModel", "commands.execute", "approvals.respond", "questions.respond", "sessions.rename", "sessions.fork", "sessions.archive", "sessions.updateQueue", "host.createDirectory", "sessions.markSeen", "jobs.kill"]);
 
 /** 语音：单次转写暂存音频的硬上限 4 MiB；分片 60s 未被触碰即过期（懒清理）。 */
@@ -109,7 +109,9 @@ function ancestryCrumbs(target) {
   }
 }
 
-const TOOL_TEXT_LIMIT = 500;
+const TOOL_TEXT_LIMIT = 8192;
+/** 单个 tool/result 跨网传输的总字节预算（超出部分截断；全文仍可由 toolResult.full 取回）。 */
+const TOOL_TOTAL_LIMIT = 256 * 1024;
 
 /** 在 {content:[...]} 容器里剥掉 reasoning；无 reasoning 时返回 null 表示无需改动。 */
 function stripReasoningIn(container) {
@@ -148,23 +150,47 @@ function compactToolResult(message, meta, remember) {
   let bytes = 0;
   let preview = "";
   let truncated = false;
-  let callId = typeof meta?.callId === "string" ? meta.callId : null;
+  let callId =
+    typeof meta?.callId === "string"
+      ? meta.callId
+      : typeof message?.source?.callId === "string"
+        ? message.source.callId
+        : typeof message?.toolCallId === "string"
+          ? message.toolCallId
+          : null;
   const full = [];
+  let budget = TOOL_TOTAL_LIMIT;
+
+  /** 单块截断 + 总预算；返回要下发的文本。 */
+  const capText = (text) => {
+    const size = Buffer.byteLength(text);
+    bytes += size;
+    full.push(text);
+    if (!preview) preview = text.slice(0, TOOL_TEXT_LIMIT);
+    const cap = Math.min(TOOL_TEXT_LIMIT, Math.max(0, budget));
+    if (text.length > cap) {
+      truncated = true;
+      budget = 0;
+      return text.slice(0, cap) + "\n…[截断]";
+    }
+    budget = Math.max(0, budget - size);
+    return text;
+  };
+
   const next = content.map((block) => {
-    if (block?.type !== "tool-result" || !Array.isArray(block.content)) return block;
-    if (!callId && typeof block.toolCallId === "string") callId = block.toolCallId;
-    const inner = block.content.map((b) => {
-      if (b?.type !== "text" || typeof b.text !== "string") return b;
-      bytes += Buffer.byteLength(b.text);
-      full.push(b.text);
-      if (!preview) preview = b.text.slice(0, TOOL_TEXT_LIMIT);
-      if (b.text.length > TOOL_TEXT_LIMIT) {
-        truncated = true;
-        return { ...b, text: b.text.slice(0, TOOL_TEXT_LIMIT) + "\n…[截断]" };
-      }
-      return b;
-    });
-    return { ...block, content: inner };
+    // 形态 1：嵌套 tool-result（旧版 DSH / 部分工具）
+    if (block?.type === "tool-result" && Array.isArray(block.content)) {
+      if (!callId && typeof block.toolCallId === "string") callId = block.toolCallId;
+      const inner = block.content.map((b) =>
+        b?.type === "text" && typeof b.text === "string" ? { ...b, text: capText(b.text) } : b,
+      );
+      return { ...block, content: inner };
+    }
+    // 形态 2：扁平 text 块（当前 DSH 的 tool/result 实际形态）
+    if (block?.type === "text" && typeof block.text === "string") {
+      return { ...block, text: capText(block.text) };
+    }
+    return block;
   });
   if (bytes === 0) return { message, summary: null };
   if (truncated && typeof remember === "function") {
@@ -360,7 +386,7 @@ export class Adapter {
   async ensureSessionFollow(sessionId) {
     const existing = this.sessionFollows.get(sessionId);
     if (existing && existing.handle && existing.snapshot) return existing;
-    const entry = existing ?? { handle: null, cursor: -1, projections: null, snapshot: null };
+    const entry = existing ?? { handle: null, cursor: -1, projections: null, snapshot: null, running: false, lastTurnEndSeq: 0, lastEventAt: 0 };
     if (!this.sessionFollows.has(sessionId)) this.sessionFollows.set(sessionId, entry);
     if (!entry.handle) await this.#openSessionFollow(sessionId);
     if (!entry.snapshot) {
@@ -432,6 +458,16 @@ export class Adapter {
       const entry = this.sessionFollows.get(sessionId);
       if (entry && Number.isInteger(value.event?.seq) && value.event.seq > (entry.cursor ?? -1)) {
         entry.cursor = value.event.seq;
+      }
+      // sessions.tail 用：回合边界与最近事件时间（跨机主叫只需轮询这几个字段）
+      const tailEv = value.event;
+      if (entry && tailEv) {
+        entry.lastEventAt = Date.now();
+        if (tailEv.type === "turn/start") entry.running = true;
+        else if (tailEv.type === "turn/end") {
+          entry.running = false;
+          if (Number.isInteger(tailEv.seq)) entry.lastTurnEndSeq = tailEv.seq;
+        }
       }
       // ⚠ 2026-09-26（目标条不显示的真因）：snapshot 的 projections 是**订阅开始那一刻**的，
       //   而 `ensureSessionFollow` 复用旧订阅就不再刷新 → 历史响应里发的是旧快照。
@@ -1425,8 +1461,28 @@ export class Adapter {
     });
   }
 
+  /** 跨机轻量轮询：只回游标/运行态/最近回合结束 seq（约 100 字节），不取历史。 */
+  async #sessionTail(sessionId) {
+    const entry = await this.ensureSessionFollow(sessionId).catch(() => null);
+    if (!entry) throw new Error("session follow unavailable");
+    return {
+      seq: Number.isInteger(entry.cursor) ? entry.cursor : 0,
+      running: entry.running === true,
+      lastTurnEndSeq: Number.isInteger(entry.lastTurnEndSeq) ? entry.lastTurnEndSeq : 0,
+      lastEventAt: entry.lastEventAt || 0,
+    };
+  }
+
   async #read(type, payload, requestId) {
     switch (type) {
+      case "sessions.tail": {
+        const { sessionId } = payload ?? {};
+        if (typeof sessionId !== "string") {
+          return this.relay.respond(requestId, type, { ok: false, error: { code: "bad-request", message: "sessionId required" } });
+        }
+        const tail = await this.#sessionTail(sessionId);
+        return this.relay.respond(requestId, type, { ok: true, data: tail });
+      }
       case "jobs.list": {
         const { sessionId } = payload ?? {};
         if (typeof sessionId !== "string") {
