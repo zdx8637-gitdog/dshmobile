@@ -12,7 +12,7 @@
  *  - `~/.dsh-mobile/session.json` 的 access/refresh token（与 App/桥同一份）
  */
 import { randomUUID } from "node:crypto";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 type Deps = { stateDir: string; log: (msg: string) => void };
@@ -133,6 +133,21 @@ function mapSessions(raw: any[]): Array<Record<string, unknown>> {
 
 /** 从会话历史里取最后一条 assistant 文本（副 Agent 的"最终报告"）。
  *  ⚠ 桥下行的事件是**信封** `{ event: {type,data}, seq }`，不是扁平 `{type,data}`。 */
+/** 最终 assistant 消息的模型结束原因（max-tokens = 输出触顶，报告可能被截断）。 */
+function assistantFinishKind(items: any[]): string {
+  for (let i = items.length - 1; i >= 0; i--) {
+    const e = items[i]?.event ?? items[i];
+    if (e?.type !== "assistant/message") continue;
+    const stream = e?.data?.stream;
+    if (!Array.isArray(stream)) continue;
+    for (let j = stream.length - 1; j >= 0; j--) {
+      const chunk = stream[j]?.chunk;
+      if (chunk?.type === "finish") return String(chunk?.reason?.kind ?? "stop");
+    }
+  }
+  return "stop";
+}
+
 function lastAssistantText(items: any[]): string {
   for (let i = items.length - 1; i >= 0; i--) {
     const e = items[i]?.event ?? items[i];
@@ -438,6 +453,7 @@ export function installMultiAgent(ctx: any, deps: Deps): boolean {
           }
           let activeSid = reuse;
 
+          let jobIdRef = "";
           const jobId = jobs.start({
             owner,
             kind: "remote-agent",
@@ -499,9 +515,29 @@ export function installMultiAgent(ctx: any, deps: Deps): boolean {
                     const endEv = endItem?.event ?? endItem;
                     const reason = String(endEv?.data?.reason?.kind ?? "unknown");
                     const report = lastAssistantText(fresh);
-                    if (report) handle.append("\n" + report);
+                    const finish = assistantFinishKind(fresh);
+                    if (report) {
+                      handle.append("\n" + report);
+                      // 全文落盘：job_output 是一次性消费，主 Agent 可再按 offset/limit 读文件
+                      try {
+                        const dir = path.join(deps.stateDir, "reports");
+                        mkdirSync(dir, { recursive: true });
+                        const saved = path.join(dir, `${jobIdRef || "job"}.md`);
+                        writeFileSync(saved, report);
+                        handle.append(
+                          `\n[report] chars=${report.length} finish=${finish} saved=${saved}\n`,
+                        );
+                      } catch {
+                        handle.append(`\n[report] chars=${report.length} finish=${finish}\n`);
+                      }
+                      if (finish === "max-tokens") {
+                        handle.append(
+                          "⚠ 模型输出达到上限（finish=max-tokens），报告可能在句子中间被截断；建议让副 Agent 分多条发送或写文件。\n",
+                        );
+                      }
+                    }
                     if (reason === "completed") {
-                      if (!report) handle.append("\n(本轮没有文本回复)");
+                      if (!report) handle.append("\n(本轮没有文本回复)\n");
                       return { status: "completed" };
                     }
                     return { status: "failed", detail: `turn-${reason}` };
@@ -606,6 +642,7 @@ export function installMultiAgent(ctx: any, deps: Deps): boolean {
             },
           });
 
+          jobIdRef = String(jobId);
           if (idemKey) idem.set(idemKey, String(jobId));
           return { jobId, computer: { deviceId, label: String(device.label ?? "") }, sessionId: activeSid || null };
         },
