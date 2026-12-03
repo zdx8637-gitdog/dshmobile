@@ -350,6 +350,12 @@ export function installMultiAgent(ctx: any, deps: Deps): boolean {
             prompt: { type: "string", description: "Instruction for the remote agent" },
             sessionId: { type: "string", description: "Reuse this conversation; omit to create a new one (cwd required)" },
             cwd: { type: "string", description: "Project folder for a new conversation" },
+            permission: {
+              type: "string",
+              enum: ["read-only", "workspace-write", "danger-full-access"],
+              description:
+                "Optional: switch the session's permission preset before dispatch (danger-full-access avoids approval prompts; only for trusted machines)",
+            },
             idemKey: {
               type: "string",
               description: "Idempotency key: the same key returns the existing job instead of dispatching again",
@@ -379,6 +385,10 @@ export function installMultiAgent(ctx: any, deps: Deps): boolean {
           if (!wanted || !prompt) throw new Error("computer and prompt are required");
           const reuse = typeof args?.sessionId === "string" && args.sessionId.trim() ? args.sessionId.trim() : "";
           const cwd = typeof args?.cwd === "string" ? args.cwd.trim() : "";
+          const permission = ["read-only", "workspace-write", "danger-full-access"].includes(String(args?.permission ?? ""))
+            ? String(args.permission)
+            : "";
+          if (args?.permission && !permission) throw new Error(`invalid permission: ${String(args.permission)}`);
           if (!reuse && !cwd) throw new Error("provide sessionId (reuse) or cwd (create)");
           // 软超时：只用于"提醒主 Agent 来看"，不终止任务（agent 本身可能有长任务）
           const softTimeoutMs = Math.min(
@@ -470,6 +480,14 @@ export function installMultiAgent(ctx: any, deps: Deps): boolean {
                     handle.append(`[session] ${activeSid} (${cwd})\n`);
                   } else {
                     handle.append(`[session] reuse ${activeSid}\n`);
+                  }
+                  // 可选：派活前切换权限预设（danger-full-access 可避免远端审批卡住）
+                  if (permission) {
+                    await rpc(deviceId, "commands.execute", {
+                      sessionId: activeSid,
+                      line: `/permission ${permission}`,
+                    });
+                    handle.append(`[permission] ${permission}\n`);
                   }
                   // 基线：复用会话时历史里可能已有旧回复 → 只认 seq 大于基线的新消息
                   const baseHistory = await rpc(deviceId, "sessions.history", {
