@@ -580,7 +580,7 @@ export function installMultiAgent(ctx: any, deps: Deps): boolean {
 
                     if (tailSupported) {
                       try {
-                        const tail = await rpc(deviceId, "sessions.tail", { sessionId: activeSid }, 15000);
+                        const tail = unwrap(await rpc(deviceId, "sessions.tail", { sessionId: activeSid }, 15000));
                         if (
                           tail?.error?.code === "UNSUPPORTED" ||
                           /not implemented|UNSUPPORTED/i.test(String(tail?.error?.message ?? ""))
