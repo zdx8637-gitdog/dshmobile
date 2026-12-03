@@ -267,6 +267,58 @@ export function installMultiAgent(ctx: any, deps: Deps): boolean {
         return d;
       };
 
+      /** 按 deviceId 或唯一 label 找电脑。 */
+      async function resolveComputerDevice(wanted: string): Promise<any> {
+        const devJson = await relayJson(deps.stateDir, requireRelay(), "/devices", {}, deps.log);
+        const devices: any[] = Array.isArray(devJson?.data) ? devJson.data : [];
+        const byId = devices.find((d) => String(d?.id ?? d?.deviceId) === wanted);
+        const byLabel = devices.filter((d) => String(d?.label ?? "").toLowerCase() === wanted.toLowerCase());
+        const device = byId ?? (byLabel.length === 1 ? byLabel[0] : null);
+        if (!device) throw new Error(`computer not found or ambiguous: ${wanted}`);
+        return device;
+      }
+
+      /** 手机 App 同款会话设置：`/permission` 预设 + `session/selectModel` 模型选择。 */
+      async function applySessionSettings(
+        deviceId: string,
+        sessionId: string,
+        opts: { permission?: string; model?: string; reasoningEffort?: string },
+        append?: (s: string) => void,
+      ): Promise<void> {
+        if (opts.permission) {
+          const r = unwrap(
+            await rpc(deviceId, "commands.execute", { sessionId, line: `/permission ${opts.permission}` }, 30_000),
+          );
+          if (r?.result?.kind && r.result.kind !== "success") {
+            throw new Error(`permission preset failed: ${JSON.stringify(r.result)}`);
+          }
+          append?.(`[permission] ${opts.permission}\n`);
+        }
+        if (opts.model) {
+          const cat = unwrap(await rpc(deviceId, "session.models", { sessionId }, 20_000));
+          const groups: any[] = cat?.groups ?? [];
+          let provider = "";
+          for (const g of groups) {
+            for (const m of g?.models ?? []) {
+              if (String(m?.id) === opts.model) provider = String(g?.id ?? g?.provider ?? "");
+            }
+          }
+          if (!provider) throw new Error(`model not found on remote: ${opts.model}`);
+          await rpc(
+            deviceId,
+            "session.selectModel",
+            {
+              sessionId,
+              provider,
+              model: opts.model,
+              ...(opts.reasoningEffort ? { reasoningEffort: opts.reasoningEffort } : {}),
+            },
+            20_000,
+          );
+          append?.(`[model] ${provider}/${opts.model}${opts.reasoningEffort ? ` effort=${opts.reasoningEffort}` : ""}\n`);
+        }
+      }
+
       reg({
         name: "computers_list",
         description:
@@ -356,6 +408,14 @@ export function installMultiAgent(ctx: any, deps: Deps): boolean {
               description:
                 "Optional: switch the session's permission preset before dispatch (danger-full-access avoids approval prompts; only for trusted machines)",
             },
+            model: {
+              type: "string",
+              description: "Optional: select the session's model before dispatch (model id from the remote catalog)",
+            },
+            reasoningEffort: {
+              type: "string",
+              description: "Optional: reasoning effort id to pair with model selection",
+            },
             idemKey: {
               type: "string",
               description: "Idempotency key: the same key returns the existing job instead of dispatching again",
@@ -389,6 +449,8 @@ export function installMultiAgent(ctx: any, deps: Deps): boolean {
             ? String(args.permission)
             : "";
           if (args?.permission && !permission) throw new Error(`invalid permission: ${String(args.permission)}`);
+          const model = typeof args?.model === "string" ? args.model.trim() : "";
+          const reasoningEffort = typeof args?.reasoningEffort === "string" ? args.reasoningEffort.trim() : "";
           if (!reuse && !cwd) throw new Error("provide sessionId (reuse) or cwd (create)");
           // 软超时：只用于"提醒主 Agent 来看"，不终止任务（agent 本身可能有长任务）
           const softTimeoutMs = Math.min(
@@ -396,14 +458,8 @@ export function installMultiAgent(ctx: any, deps: Deps): boolean {
             86_400_000,
           );
 
-          const devJson = await relayJson(deps.stateDir, requireRelay(), "/devices", {}, deps.log);
-          const devices: any[] = Array.isArray(devJson?.data) ? devJson.data : [];
-          const byId = devices.find((d) => String(d?.id ?? d?.deviceId) === wanted);
-          const byLabel = devices.filter((d) => String(d?.label ?? "").toLowerCase() === wanted.toLowerCase());
-          const device = byId ?? (byLabel.length === 1 ? byLabel[0] : null);
-          if (!device) throw new Error(`computer not found or ambiguous: ${wanted}`);
+          const device = await resolveComputerDevice(wanted);
           const deviceId = String(device.id ?? device.deviceId);
-
           // 防环：depth 上限 3；目标已在 chain 里则拒绝
           const depth = Math.max(0, Math.floor(Number(args?.depth) || 0));
           if (depth > 3) throw new Error("multi-agent chain depth limit reached (max 3)");
@@ -481,13 +537,14 @@ export function installMultiAgent(ctx: any, deps: Deps): boolean {
                   } else {
                     handle.append(`[session] reuse ${activeSid}\n`);
                   }
-                  // 可选：派活前切换权限预设（danger-full-access 可避免远端审批卡住）
-                  if (permission) {
-                    await rpc(deviceId, "commands.execute", {
-                      sessionId: activeSid,
-                      line: `/permission ${permission}`,
-                    });
-                    handle.append(`[permission] ${permission}\n`);
+                  // 可选：派活前切换权限预设 / 模型（与手机 App 的会话设置同源）
+                  if (permission || model) {
+                    await applySessionSettings(
+                      deviceId,
+                      activeSid,
+                      { permission, model, reasoningEffort },
+                      (s) => handle.append(s),
+                    );
                   }
                   // 基线：复用会话时历史里可能已有旧回复 → 只认 seq 大于基线的新消息
                   const baseHistory = await rpc(deviceId, "sessions.history", {
@@ -681,6 +738,53 @@ export function installMultiAgent(ctx: any, deps: Deps): boolean {
       };
 
       reg({
+        name: "session_update",
+        description:
+          "Update an existing conversation on another computer: permission preset and/or model selection (same controls as the phone app). Does not send a prompt.",
+        parameters: {
+          type: "object",
+          properties: {
+            computer: { type: "string", description: "deviceId or unique computer label" },
+            sessionId: { type: "string", description: "Conversation to update" },
+            permission: {
+              type: "string",
+              enum: ["read-only", "workspace-write", "danger-full-access"],
+              description: "Permission preset (sandbox + approval policy)",
+            },
+            model: { type: "string", description: "Model id from the remote catalog" },
+            reasoningEffort: { type: "string", description: "Optional reasoning effort id" },
+          },
+          required: ["computer", "sessionId"],
+        },
+        output: { schema: { type: "object" }, render: (_a: any, v: any) => [{ type: "text", text: JSON.stringify(v) }] },
+        execute: async (args: any) => {
+          const wanted = String(args?.computer ?? "").trim();
+          const sessionId = String(args?.sessionId ?? "").trim();
+          if (!wanted || !sessionId) throw new Error("computer and sessionId are required");
+          const permission = ["read-only", "workspace-write", "danger-full-access"].includes(String(args?.permission ?? ""))
+            ? String(args.permission)
+            : "";
+          if (args?.permission && !permission) throw new Error(`invalid permission: ${String(args.permission)}`);
+          const model = typeof args?.model === "string" ? args.model.trim() : "";
+          const reasoningEffort = typeof args?.reasoningEffort === "string" ? args.reasoningEffort.trim() : "";
+          if (!permission && !model) throw new Error("provide permission and/or model");
+          const device = await resolveComputerDevice(wanted);
+          await applySessionSettings(String(device.id ?? device.deviceId), sessionId, {
+            permission,
+            model,
+            reasoningEffort,
+          });
+          return {
+            ok: true,
+            computer: String(device.label ?? ""),
+            sessionId,
+            permission: permission || null,
+            model: model || null,
+          };
+        },
+      });
+
+      reg({
         name: "remote_jobs",
         description:
           "List background jobs of a conversation on another computer. Needs the updated bridge on that computer; older bridges answer unsupported.",
@@ -697,7 +801,7 @@ export function installMultiAgent(ctx: any, deps: Deps): boolean {
           const wanted = String(args?.computer ?? "").trim();
           const sid = String(args?.sessionId ?? "").trim();
           if (!wanted || !sid) throw new Error("computer and sessionId are required");
-          const { deviceId, label } = await resolveDevice(wanted);
+          const { deviceId, label } = await resolveComputerDevice(wanted);
           const j = await rpc(deviceId, "jobs.list", { sessionId: sid });
           return { computer: { deviceId, label }, jobs: unwrap(j)?.jobs ?? [] };
         },
@@ -723,7 +827,7 @@ export function installMultiAgent(ctx: any, deps: Deps): boolean {
           const sid = String(args?.sessionId ?? "").trim();
           const jobId = String(args?.jobId ?? "").trim();
           if (!wanted || !sid || !jobId) throw new Error("computer, sessionId and jobId are required");
-          const { deviceId, label } = await resolveDevice(wanted);
+          const { deviceId, label } = await resolveComputerDevice(wanted);
           const j = await rpc(deviceId, "jobs.follow", {
             sessionId: sid,
             jobId,
@@ -752,7 +856,7 @@ export function installMultiAgent(ctx: any, deps: Deps): boolean {
           const sid = String(args?.sessionId ?? "").trim();
           const jobId = String(args?.jobId ?? "").trim();
           if (!wanted || !sid || !jobId) throw new Error("computer, sessionId and jobId are required");
-          const { deviceId, label } = await resolveDevice(wanted);
+          const { deviceId, label } = await resolveComputerDevice(wanted);
           const j = await rpc(deviceId, "jobs.kill", {
             sessionId: sid,
             jobId,
