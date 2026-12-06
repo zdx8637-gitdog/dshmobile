@@ -1023,5 +1023,48 @@
   }
 })();
 </script>
+<script>
+/* iPhone / iPad：本客户端仅支持 Android。给出明确提示并禁用下载，避免误点反复下载 APK。 */
+(function () {
+  var ua = navigator.userAgent || "";
+  var isIOS =
+    /iPhone|iPad|iPod/i.test(ua) ||
+    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  if (!isIOS) return;
+
+  var tip = document.createElement("div");
+  tip.id = "iosNotice";
+  tip.innerHTML =
+    "📱 当前设备是 iPhone / iPad：本客户端<b>仅支持 Android</b>。<br>" +
+    "请用 <b>Android 手机</b> 扫码下载安装；iPhone 可继续用网页版连接电脑。";
+  tip.style.cssText =
+    "position:sticky;top:0;z-index:9999;background:#fff6d6;color:#6b5200;" +
+    "border-bottom:1px solid #efd98a;padding:12px 16px;font-size:14px;" +
+    "line-height:1.7;text-align:center";
+  document.body.insertBefore(tip, document.body.firstChild);
+
+  function disableBtn(el) {
+    if (!el) return;
+    el.textContent = "仅支持 Android 下载";
+    el.removeAttribute("href");
+    el.style.opacity = "0.55";
+    el.style.pointerEvents = "none";
+    el.setAttribute("aria-disabled", "true");
+  }
+  disableBtn(document.getElementById("dlBtn"));
+  disableBtn(document.getElementById("dlBtnHero"));
+
+  document.addEventListener(
+    "click",
+    function (e) {
+      var a = e.target && e.target.closest ? e.target.closest('a[href*=".apk"]') : null;
+      if (!a) return;
+      e.preventDefault();
+      alert("本客户端仅支持 Android。请用 Android 手机下载安装，或使用网页版连接电脑。");
+    },
+    true,
+  );
+})();
+</script>
 </body>
 </html>
