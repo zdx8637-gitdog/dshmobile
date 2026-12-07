@@ -900,6 +900,8 @@ export function apply(ctx: any, _config: any = {}) {
   let session: Session | null = loadSession();
   let grantSecret = ""; // 领取凭证：只存内存，绝不下地
   let pollTimer: ReturnType<typeof setInterval> | null = null;
+  /** 401/410 后刷新授权码的节流，避免服务端异常时每 2s 造一个新码。 */
+  let lastGrantRefreshAt = 0;
   let lastConfig: PanelState | null = null;
   let lastRespawnAt = 0;
   let yieldRetries = 0; // 让位/被占用后的礼貌重试次数（成功启动即清零）
@@ -1654,6 +1656,15 @@ export function apply(ctx: any, _config: any = {}) {
     stopPolling();
     pollTimer = setInterval(async () => {
       if (!grantSecret) return;
+      // 到期前主动换码：过期码只会换来 401，没必要轮询到最后一秒
+      const expMs = state.pairingExpiresAt ? Date.parse(state.pairingExpiresAt) : 0;
+      if (expMs && Date.now() > expMs - 30_000) {
+        stopPolling();
+        grantSecret = "";
+        hostLog("pairing: 授权码即将过期，主动刷新");
+        ensureGrantCode().catch(() => {});
+        return;
+      }
       try {
         const res = await restJson(
           base,
@@ -1681,8 +1692,23 @@ export function apply(ctx: any, _config: any = {}) {
           if (bridgeShouldRun()) startBridge(state);
           ensurePairCode().catch(() => {});
         }
-      } catch {
-        /* 单次轮询失败忽略，下轮重试；码过期由面板刷新或配置变化重新出码 */
+      } catch (err: any) {
+        const httpCode = Number(err?.status ?? 0);
+        // 401/410 = 码已失效（过期/已使用/secret 不匹配）：再轮询只是制造无效请求
+        if (httpCode === 401 || httpCode === 410) {
+          stopPolling();
+          grantSecret = "";
+          hostLog(`pairing: 授权码已失效（HTTP ${httpCode}），停止轮询并重新出码`);
+          const now = Date.now();
+          if (now - lastGrantRefreshAt > 10_000) {
+            lastGrantRefreshAt = now;
+            setTimeout(() => {
+              ensureGrantCode().catch(() => {});
+            }, 1_000);
+          }
+          return;
+        }
+        /* 其它错误（网络抖动/超时）：下轮重试 */
       }
     }, 2000);
   }
