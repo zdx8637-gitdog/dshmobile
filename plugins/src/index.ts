@@ -916,6 +916,8 @@ export function apply(ctx: any, _config: any = {}) {
   //   （任何载体都成立，含官方桌面 `--port 0` 的随机端口）。显式覆盖：环境变量 DSHMOBILE_DSH_URL。
   let webServerPort = 0;
   let webServerPortSource = "";
+  /** webServer 服务实例（由 inject 回调记录；0.3.0 起获取 token 需要用它作为事件 subject）。 */
+  let webServerSvc: any = null;
   let tokenPollTimer: ReturnType<typeof setInterval> | null = null;
   let booted = false; // apply 尾部置 true；避免启动期 port 解析与 scheduleConfig 抢跑互相重启桥
 
@@ -988,38 +990,106 @@ export function apply(ctx: any, _config: any = {}) {
     } catch { /* 读不到端口就保持未解析；失败在 applyToken 里统一报 */ }
   }
 
+  /** 记录 token 并让桥用新 token 重启（已有桥才重启，桥没跑不在这里起）。 */
+  function setDshLaunchToken(token: string, source: string): void {
+    if (!token || token === dshLaunchToken) return;
+    dshLaunchToken = token;
+    hostLog(`token[${source}]: acquired (bridge will authenticate /api)`);
+    // ⚠ 只"续"不"起"：桥已经在跑才用新 token 重启它；桥没跑就绝不在这里启动（起桥只由
+    //    bridgeShouldRun()/bridgeAllowed() 决定，见 onConfig 与 startBridge）。
+    if (state.enabled && hasBridgeCreds() && bridgeAllowed() && child) {
+      startBridge(state);
+    }
+  }
+
+  /** 0.3.0+ 的 launch token 入口：token provider 在 webserver/entry-url 事件里往 entries
+   *  追加 {label,url}，url 带 `?token=<launch token>`。主动 emit 一次即可同步拿到（事件本身
+   *  是"收集入口 URL"的只读查询；WebApp 自己也会在就绪后 emit）。 */
+  function tokenFromEntryUrl(ws: any, source: string): string {
+    try {
+      const base = dshBaseUrl();
+      if (!ws || !base || typeof ctx?.emit !== "function") return "";
+      const entries: any[] = [];
+      ctx.emit(ws, "webserver/entry-url", base, entries);
+      for (const e of entries) {
+        try {
+          const t = new URL(String(e?.url ?? "")).searchParams.get("token") ?? "";
+          if (t) {
+            tokenDiag(source, "acquired via webserver/entry-url");
+            return t;
+          }
+        } catch {
+          /* 跳过异常 entry */
+        }
+      }
+    } catch (err: any) {
+      tokenDiag(source, `entry-url failed: ${err?.message ?? err}`);
+    }
+    return "";
+  }
+
   /** 从 connection 服务提取 launch token；成功返回 true。多渠道共用，保证不重不漏。
-   *  端口与 token 分开记：端口未解析也能继续等（轮询不会停），但**不猜端口**。 */
+   *  端口与 token 分开记：端口未解析也能继续等（轮询不会停），但**不猜端口**。
+   *  DSH 0.3.0 起 connection.authenticatedUrl 被移除 → 改走 webserver/entry-url 事件。 */
   function applyToken(connectionCtx: any, source: string): boolean {
     try {
       // 端口：注入式 ctx 用属性直取；sync/poll 传的 {connection,webServer} 普通对象同样兼容
       const ws = connectionCtx?.webServer ?? connectionCtx?.get?.("webServer");
-      if (ws) recordWebServer(ws, source);
+      if (ws) {
+        webServerSvc = ws;
+        recordWebServer(ws, source);
+      }
       if (!dshBaseUrl()) {
         tokenDiag(source, "waiting: webServer 端口未解析（不猜端口，继续轮询）");
         return false;
       }
       const conn = connectionCtx?.connection ?? connectionCtx?.get?.("connection");
-      if (!conn || typeof conn.authenticatedUrl !== "function") {
-        tokenDiag(source, "connection service not visible");
+      if (conn && typeof conn.authenticatedUrl === "function") {
+        // 旧版 DSH（≤0.2.x）：connection 直接提供带 token 的 URL
+        const authed = conn.authenticatedUrl(dshBaseUrl());
+        const token = new URL(authed).searchParams.get("token") ?? "";
+        if (token && token !== dshLaunchToken) setDshLaunchToken(token, source);
+        return Boolean(token);
+      }
+      // 新版 DSH（0.3.0+）：token 由 webserver/entry-url 事件提供
+      if (ws) {
+        const token = tokenFromEntryUrl(ws, source);
+        if (token) {
+          setDshLaunchToken(token, source);
+          return true;
+        }
+        tokenDiag(source, "connection service not visible (0.3.0: waiting webserver/entry-url token)");
         return false;
       }
-      const authed = conn.authenticatedUrl(dshBaseUrl());
-      const token = new URL(authed).searchParams.get("token") ?? "";
-      if (token && token !== dshLaunchToken) {
-        dshLaunchToken = token;
-        hostLog(`token[${source}]: acquired (bridge will authenticate /api)`);
-        // ⚠ 只"续"不"起"：桥已经在跑才用新 token 重启它；桥没跑就绝不在这里启动（起桥只由
-        //    bridgeShouldRun()/bridgeAllowed() 决定，见 onConfig 与 startBridge）。
-        if (state.enabled && hasBridgeCreds() && bridgeAllowed() && child) {
-          startBridge(state);
-        }
-      }
-      return Boolean(token);
+      tokenDiag(source, "connection service not visible");
+      return false;
     } catch (err: any) {
       tokenDiag(source, `failed: ${err?.message ?? err}`);
       return false;
     }
+  }
+
+  // 0.3.0+：WebApp 就绪后会 emit webserver/entry-url；全局监听兜底（inject 回调晚到也能拿到 token）
+  try {
+    ctx.on?.(
+      "webserver/entry-url",
+      (_baseUrl: any, entries: any[]) => {
+        try {
+          for (const e of Array.isArray(entries) ? entries : []) {
+            const t = new URL(String(e?.url ?? "")).searchParams.get("token") ?? "";
+            if (t) {
+              setDshLaunchToken(t, "entry-url-event");
+              return;
+            }
+          }
+        } catch {
+          /* 忽略异常 entry */
+        }
+      },
+      { global: true },
+    );
+  } catch {
+    /* 旧版无此事件能力 */
   }
 
   /* ==================== 首选通道：官方连接服务 RPC（能力探测） ====================
@@ -1193,8 +1263,12 @@ export function apply(ctx: any, _config: any = {}) {
 
   // 途径 1：同步直取（connection/webServer 服务可能已就绪；顺带立刻注册 RPC 通道，不依赖回调时序）
   try {
-    const conn = ctx?.get?.("connection") ?? ctx?.root?.get?.("connection");
-    const ws = ctx?.get?.("webServer") ?? ctx?.root?.get?.("webServer");
+    // ⚠ Cordis 4.2（DSH 0.2.2+）移除了 ctx.root；这里只读服务，读不到就留给 inject 回调
+    let conn: any;
+    let ws: any;
+    try { conn = ctx?.get?.("connection"); } catch { conn = undefined; }
+    try { ws = ctx?.get?.("webServer"); } catch { ws = undefined; }
+    ws = ws ?? webServerSvc;
     if (conn || ws) applyToken({ connection: conn, webServer: ws }, "sync");
     else tokenDiag("sync", "connection/webServer 服务不可见");
   } catch (err: any) {
@@ -1227,14 +1301,13 @@ export function apply(ctx: any, _config: any = {}) {
       return;
     }
     if (needToken || needPort) {
-      try {
-        const conn = ctx?.get?.("connection") ?? ctx?.root?.get?.("connection");
-        const ws = ctx?.get?.("webServer") ?? ctx?.root?.get?.("webServer");
-        if (conn || ws) applyToken({ connection: conn, webServer: ws }, "poll");
-        else tokenDiag("poll", "connection/webServer 服务不可见");
-      } catch {
-        /* 下一轮再试 */
-      }
+      let conn: any;
+      let ws: any;
+      try { conn = ctx?.get?.("connection"); } catch { conn = undefined; }
+      try { ws = ctx?.get?.("webServer"); } catch { ws = undefined; }
+      ws = ws ?? webServerSvc;
+      if (conn || ws) applyToken({ connection: conn, webServer: ws }, "poll");
+      else tokenDiag("poll", "connection/webServer 服务不可见");
     }
     if (needRpc && (pollTicks <= RPC_PROBE_FAST_TICKS || pollTicks % RPC_PROBE_SLOW_EVERY === 0)) {
       tryRegisterRpc("poll");
