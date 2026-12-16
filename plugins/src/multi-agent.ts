@@ -12,7 +12,7 @@
  *  - `~/.dsh-mobile/session.json` 的 access/refresh token（与 App/桥同一份）
  */
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 type Deps = { stateDir: string; log: (msg: string) => void };
@@ -47,6 +47,77 @@ function relayFromConfig(stateDir: string): string {
   return String(url).replace(/\/$/, "");
 }
 
+// ---------- 图片附件（agent_run images 参数） ----------
+// DSH `session/prompt` 的 image 块：{type:"image", mediaType, data(base64), name?}，只接受 png/jpeg/webp/gif。
+// 跨机时 base64 走 relay RPC JSON：relay/nginx 对 /devices 放宽到 16MB；这里再设单张/合计上限。
+const IMAGE_MIME_SNIFFERS: Array<{ mime: string; match: (b: Buffer) => boolean }> = [
+  { mime: "image/png", match: (b) => b.length > 8 && b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47 },
+  { mime: "image/jpeg", match: (b) => b.length > 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff },
+  { mime: "image/webp", match: (b) => b.length > 12 && b.toString("ascii", 0, 4) === "RIFF" && b.toString("ascii", 8, 12) === "WEBP" },
+  { mime: "image/gif", match: (b) => b.length > 6 && /^GIF8[79]a$/.test(b.toString("ascii", 0, 6)) },
+];
+const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+const MAX_IMAGES_TOTAL_BYTES = 9 * 1024 * 1024;
+const MAX_IMAGES_COUNT = 5;
+const IMAGE_RPC_TIMEOUT_MS = 90_000;
+
+/** 按魔数识别图片类型（不信任文件名/扩展名）。 */
+function sniffImageMime(buf: Buffer): string | null {
+  for (const s of IMAGE_MIME_SNIFFERS) if (s.match(buf)) return s.mime;
+  return null;
+}
+
+/** 读取本机图片（本地文件路径或 data:image/...;base64,...）→ DSH image 内容块。
+ *  ⚠ 路径解析在调用方这台电脑上；建议传绝对路径，相对路径按插件进程 cwd 解析。 */
+function loadImageBlocks(images: unknown): Array<{ type: "image"; mediaType: string; data: string; name?: string }> {
+  if (images === undefined || images === null) return [];
+  const list = Array.isArray(images) ? images : [images];
+  if (list.length === 0) return [];
+  if (list.length > MAX_IMAGES_COUNT) throw new Error(`too many images: ${list.length} (max ${MAX_IMAGES_COUNT})`);
+  const blocks: Array<{ type: "image"; mediaType: string; data: string; name?: string }> = [];
+  let total = 0;
+  for (let i = 0; i < list.length; i++) {
+    const raw = list[i];
+    if (typeof raw !== "string" || !raw.trim()) {
+      throw new Error(`images[${i}] must be a non-empty local file path or data:image/...;base64,...`);
+    }
+    const spec = raw.trim();
+    let bytes: Buffer;
+    let name = `image-${i + 1}`;
+    if (/^data:image\//i.test(spec)) {
+      const m = /^data:(image\/[a-z0-9.+-]+);base64,(.+)$/is.exec(spec);
+      if (!m) throw new Error(`images[${i}]: unsupported data URL (expect data:image/...;base64,...)`);
+      bytes = Buffer.from(m[2], "base64");
+    } else {
+      const file = path.resolve(spec);
+      let st;
+      try {
+        st = statSync(file);
+      } catch {
+        throw new Error(`images[${i}]: file not found: ${file}`);
+      }
+      if (!st.isFile()) throw new Error(`images[${i}]: not a file: ${file}`);
+      if (st.size > MAX_IMAGE_BYTES) {
+        throw new Error(`images[${i}]: ${path.basename(file)} is ${st.size} bytes; max ${MAX_IMAGE_BYTES} bytes per image`);
+      }
+      bytes = readFileSync(file);
+      name = path.basename(file);
+    }
+    if (bytes.length === 0) throw new Error(`images[${i}]: empty image`);
+    if (bytes.length > MAX_IMAGE_BYTES) {
+      throw new Error(`images[${i}]: ${name} is ${bytes.length} bytes; max ${MAX_IMAGE_BYTES} bytes per image`);
+    }
+    const mediaType = sniffImageMime(bytes);
+    if (!mediaType) throw new Error(`images[${i}]: ${name} is not a supported image (png/jpeg/webp/gif)`);
+    total += bytes.length;
+    if (total > MAX_IMAGES_TOTAL_BYTES) {
+      throw new Error(`images total too large: ${total} bytes (max ${MAX_IMAGES_TOTAL_BYTES}); resize/compress first`);
+    }
+    blocks.push({ type: "image", mediaType, data: bytes.toString("base64"), name });
+  }
+  return blocks;
+}
+
 /** 带 refresh 的 JSON 请求：401 时用 refreshToken 换一次再重试。 */
 async function relayJson(
   stateDir: string,
@@ -54,6 +125,7 @@ async function relayJson(
   pathname: string,
   init: { method?: string; body?: unknown } = {},
   log?: (msg: string) => void,
+  timeoutMs = TIMEOUT_MS,
 ): Promise<any> {
   const session = loadSession(stateDir);
   let token = session?.accessToken ?? "";
@@ -65,7 +137,7 @@ async function relayJson(
         ...(bearer ? { authorization: `Bearer ${bearer}` } : {}),
       },
       body: init.body === undefined ? undefined : JSON.stringify(init.body),
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+      signal: AbortSignal.timeout(timeoutMs),
     });
     return res;
   };
@@ -77,7 +149,7 @@ async function relayJson(
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ refreshToken: session.refreshToken }),
-        signal: AbortSignal.timeout(TIMEOUT_MS),
+        signal: AbortSignal.timeout(timeoutMs),
       });
       const rj = await rf.json().catch(() => null);
       const next = rj?.data;
@@ -232,6 +304,7 @@ export function installMultiAgent(ctx: any, deps: Deps): boolean {
       `/devices/${encodeURIComponent(deviceId)}/rpc`,
       { method: "POST", body: { type, payload, timeoutMs } },
       deps.log,
+      timeoutMs,
     );
 
   const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -394,12 +467,18 @@ export function installMultiAgent(ctx: any, deps: Deps): boolean {
       reg({
         name: "agent_run",
         description:
-          "Run a prompt on another computer of this account as a background job and collect that conversation's final answer. Returns a jobId; when the job settles you get a completion notice — read the report with job_output.",
+          "Run a prompt on another computer of this account as a background job and collect that conversation's final answer. Supports attaching local images via `images`. Returns a jobId; when the job settles you get a completion notice — read the report with job_output.",
         parameters: {
           type: "object",
           properties: {
             computer: { type: "string", description: "deviceId or unique computer label" },
             prompt: { type: "string", description: "Instruction for the remote agent" },
+            images: {
+              type: "array",
+              items: { type: "string" },
+              description:
+                "Optional: images to attach to the prompt. Each item is a local file path on THIS computer (absolute recommended) or a data:image/...;base64,... URL. Formats: png/jpeg/webp/gif; up to 5 images, ≤8 MB each, ≤9 MB total. The remote session receives native image blocks (text+image in one prompt).",
+            },
             sessionId: { type: "string", description: "Reuse this conversation; omit to create a new one (cwd required)" },
             cwd: { type: "string", description: "Project folder for a new conversation" },
             permission: {
@@ -443,6 +522,8 @@ export function installMultiAgent(ctx: any, deps: Deps): boolean {
           const wanted = String(args?.computer ?? "").trim();
           const prompt = String(args?.prompt ?? "").trim();
           if (!wanted || !prompt) throw new Error("computer and prompt are required");
+          // 图片在本机（调用方）读取并编码；校验失败直接拒绝调用，不建会话/不派活
+          const imageBlocks = loadImageBlocks(args?.images);
           const reuse = typeof args?.sessionId === "string" && args.sessionId.trim() ? args.sessionId.trim() : "";
           const cwd = typeof args?.cwd === "string" ? args.cwd.trim() : "";
           const permission = ["read-only", "workspace-write", "danger-full-access"].includes(String(args?.permission ?? ""))
@@ -559,10 +640,16 @@ export function installMultiAgent(ctx: any, deps: Deps): boolean {
                   const marker =
                     `\n\n[multi-agent] depth=${depth + 1} chain=${[...chainKeys, chainEntry].join(",")}` +
                     `\n（若你要继续派活给其它电脑，请把本行原样传给 agent_run 的 depth/chain 参数）`;
-                  await rpc(deviceId, "sessions.run", {
-                    sessionId: activeSid,
-                    content: [{ type: "text", text: prompt + marker }],
-                  });
+                  if (imageBlocks.length > 0) handle.append(`[images] ${imageBlocks.length} attached\n`);
+                  await rpc(
+                    deviceId,
+                    "sessions.run",
+                    {
+                      sessionId: activeSid,
+                      content: [...imageBlocks, { type: "text", text: prompt + marker }],
+                    },
+                    imageBlocks.length > 0 ? IMAGE_RPC_TIMEOUT_MS : 20_000,
+                  );
                   handle.append("[dispatch] accepted; waiting for turn to finish…\n");
 
                   const dispatchedAt = Date.now();
