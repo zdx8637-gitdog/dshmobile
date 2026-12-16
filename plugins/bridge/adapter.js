@@ -1630,7 +1630,13 @@ export class Adapter {
       case "session.models": {
         const { sessionId } = payload;
         if (typeof sessionId !== "string") return this.relay.respond(requestId, type, { ok: false, error: { code: "bad-request", message: "sessionId is required" } });
-        const r = await this.dsh.unary("session/modelCatalog", {}, { timeoutMs: 30000 });
+        // DSH 0.3.0+：模型目录从 session/modelCatalog 迁到 models/catalog（结构相同）；
+        // 旧版 DSH 没有 models/catalog → 回退旧接口。
+        let r = await this.dsh.unary("models/catalog", {}, { timeoutMs: 30000 });
+        if (!r.ok) {
+          const old = await this.dsh.unary("session/modelCatalog", {}, { timeoutMs: 30000 });
+          if (old.ok) r = old;
+        }
         if (!r.ok) return this.relay.respond(requestId, type, { ok: false, error: r.error });
         // v2 ModelCatalog {default, routableProviders, groups, failures} → App 期望的 {current, routable, groups, failures}
         const c = r.value ?? {};
