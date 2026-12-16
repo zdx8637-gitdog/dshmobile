@@ -89,6 +89,127 @@ function sniffImageMediaType(buf) {
   return null;
 }
 
+// ---------- DSH 0.3.0 Markdown 本地图片 → 手机 image 块 ----------
+// DSH 0.3.0 桌面端新增：assistant Markdown 里的本地图片路径（`![alt](D:/x.png)` 或相对 Session cwd 的路径）
+// 会经 `/api/file` 内联渲染（模型因此常把图写成 Markdown）。手机端 Markdown 只认链接、不认图片语法，
+// 会退化成 `!alt` 文字。这里在桥出口把「本地图片 Markdown」改写成手机已支持的 image 块：
+//   attachmentId = `local:<base64url(绝对路径)>`；字节由 attachment.resolve 现读本机文件 → reverse transfer。
+// 注意：不处理 http(s)/data 等 URL（手机端暂不加载网络图），也不碰 ``` 代码块里的示例。
+const LOCAL_IMG_PREFIX = "local:";
+const LOCAL_IMG_MAX_BYTES = 25 * 1024 * 1024;
+const LOCAL_IMG_EXT_RE = /\.(?:png|jpe?g|webp|gif|bmp)$/i;
+const MD_IMAGE_RE = /!\[([^\]\n]*)\]\(\s*(<[^>\n]+>|[^)\s\n]+)(?:\s+(?:"[^"\n]*"|'[^'\n]*'))?\s*\)/g;
+
+function isWindowsDrivePath(p) {
+  return /^[A-Za-z]:[\\/]/.test(p);
+}
+
+/** Markdown 图片目标 → 本机路径（支持 `D:/...`、`D:\...`、相对路径、`file:///...`、`<...>`）。
+ *  URL（http/data/blob/dsh-app 等）返回 null —— 只改写本机文件图片。 */
+function markdownImageLocalPath(rawDest) {
+  let p = String(rawDest ?? "").trim();
+  if (p.startsWith("<") && p.endsWith(">")) p = p.slice(1, -1).trim();
+  if (!p || p.includes("\0")) return null;
+  if (/^file:\/\//i.test(p)) {
+    try {
+      p = decodeURIComponent(new URL(p).pathname).replace(/^\/([A-Za-z]:)/, "$1");
+    } catch {
+      return null;
+    }
+  }
+  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(p) && !isWindowsDrivePath(p)) return null;
+  if (/%[0-9A-Fa-f]{2}/.test(p)) {
+    try {
+      p = decodeURIComponent(p);
+    } catch {
+      /* 保留原串 */
+    }
+  }
+  if (!LOCAL_IMG_EXT_RE.test(p)) return null;
+  return p;
+}
+
+/** 绝对路径原样归一化；相对路径按 Session cwd 解析（cwd 未知则返回 null）。 */
+function resolveMarkdownImageAbs(rawPath, cwd) {
+  if (isWindowsDrivePath(rawPath) || /^[\\/]{2}[^\\/]/.test(rawPath)) return resolve(rawPath);
+  if (!cwd) return null;
+  return resolve(cwd, rawPath);
+}
+
+/** 从一段 Markdown 文本抽取本地图片：返回清理后的文本 + 图片列表（跳过 ``` 代码块）。 */
+export function extractLocalMarkdownImages(text, cwd) {
+  if (typeof text !== "string" || !text.includes("![")) return { text, images: [] };
+  const images = [];
+  const seen = new Set();
+  const lines = text.split("\n");
+  const out = [];
+  let inFence = false;
+  for (const line of lines) {
+    if (/^\s*```/.test(line)) {
+      inFence = !inFence;
+      out.push(line);
+      continue;
+    }
+    if (inFence) {
+      out.push(line);
+      continue;
+    }
+    const replaced = line.replace(MD_IMAGE_RE, (whole, alt, dest) => {
+      const raw = markdownImageLocalPath(dest);
+      if (!raw) return whole;
+      const abs = resolveMarkdownImageAbs(raw, cwd);
+      if (!abs) return whole;
+      const key = abs.toLowerCase();
+      if (seen.has(key)) return "";
+      seen.add(key);
+      images.push({ path: abs, name: (typeof alt === "string" && alt.trim()) || basename(abs) });
+      return "";
+    });
+    out.push(replaced);
+  }
+  if (!images.length) return { text, images: [] };
+  const cleaned = out
+    .join("\n")
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+  return { text: cleaned, images };
+}
+
+function makeLocalImageBlock(img) {
+  return {
+    type: "image",
+    attachment: {
+      attachmentId: LOCAL_IMG_PREFIX + Buffer.from(img.path, "utf8").toString("base64url"),
+      name: img.name,
+    },
+  };
+}
+
+/** 手机出口投影：把 assistant/user 消息文本里的本地图片 Markdown 改写成 image 块。
+ *  返回新事件（不改原对象）；没有可改写的图片时原样返回。 */
+export function rewriteLocalMarkdownImagesInEvent(event, cwd) {
+  if (!event || (event.type !== "assistant/message" && event.type !== "user/message")) return event;
+  const isUser = event.type === "user/message";
+  const container = isUser ? event.data : event.data?.message;
+  const content = container?.content;
+  if (!Array.isArray(content) || content.length === 0) return event;
+  const added = [];
+  let changed = false;
+  const next = content.map((b) => {
+    if (b?.type !== "text" || typeof b.text !== "string" || !b.text.includes("![")) return b;
+    const { text, images } = extractLocalMarkdownImages(b.text, cwd);
+    if (!images.length) return b;
+    changed = true;
+    for (const img of images) added.push(makeLocalImageBlock(img));
+    return { ...b, text };
+  });
+  if (!changed) return event;
+  const newContent = [...next, ...added];
+  if (isUser) return { ...event, data: { ...event.data, content: newContent } };
+  return { ...event, data: { ...event.data, message: { ...event.data.message, content: newContent } } };
+}
+
 /** 严格 base64 校验：只接受规范编码（标准字母表、正确填充、尾位为零）。
  *  Node 的解码器非常宽松（会忽略非法字符/错误填充），所以必须「解码后再编码」与原串逐字比对。 */
 function isCanonicalBase64(value) {
@@ -204,7 +325,7 @@ function compactToolResult(message, meta, remember) {
  * 剥掉 reasoning、压缩工具输出。4.3MB 大会话压到 ~50KB，解决服务器 1Mbps 带宽下的传输瓶颈。
  */
 function compactHistoryEvents(events, opts = {}) {
-  const { sessionId, remember } = opts;
+  const { sessionId, remember, cwd } = opts;
   const kept = [];
   for (const event of events) {
     const t = event?.type;
@@ -218,7 +339,7 @@ function compactHistoryEvents(events, opts = {}) {
       kept.push(summary ? { ...event, data: { ...event.data, message, toolSummary: summary } } : event);
       continue;
     }
-    kept.push(stripReasoning(event));
+    kept.push(stripReasoning(rewriteLocalMarkdownImagesInEvent(event, cwd)));
   }
   return kept;
 }
@@ -521,7 +642,8 @@ export class Adapter {
       );
       return summary ? { ...event, data: { ...event.data, message, toolSummary: summary } } : event;
     }
-    return stripReasoning(event);
+    // 手机出口：把 assistant/user 消息里的本地 Markdown 图片改写成 image 块（见文件上方说明）
+    return stripReasoning(rewriteLocalMarkdownImagesInEvent(event, this.sessionCwd.get(sid)));
   }
 
   /** 记录被截断的工具输出全文（供 toolResult.full 按需取回）。键优先 callId，其次 sessionId+seq。 */
@@ -1302,6 +1424,10 @@ export class Adapter {
     if (typeof sessionId !== "string" || !id) {
       return fail("bad-request", "sessionId/attachmentId required");
     }
+    // 本地 Markdown 图片（DSH 0.3.0 桌面端 ![alt](本地路径) 的桥端改写）：直接读本机文件回传
+    if (id.startsWith(LOCAL_IMG_PREFIX)) {
+      return this.#resolveLocalMarkdownImage(sessionId, id, fail, requestId);
+    }
     const num = (v) => (Number.isFinite(v) ? Number(v) : 0);
     const meta = attachment && typeof attachment.mediaType === "string" &&
       num(attachment.bytes) > 0 && num(attachment.width) > 0 && num(attachment.height) > 0
@@ -1349,6 +1475,52 @@ export class Adapter {
       });
     } catch (err) {
       console.error("[adapter] attachment.resolve failed:", err?.message);
+      return fail("resolve-failed", String(err?.message ?? err));
+    }
+  }
+
+  /**
+   * 本地 Markdown 图片字节回显：attachmentId = `local:<base64url(路径)>`。
+   * 绝对路径按原样读取；相对路径按该 Session 的 cwd 解析（与 DSH 桌面端 Markdown 图片一致）。
+   * 只允许图片（png/jpeg/webp/gif/bmp，按魔数判定），单张上限 25MB。
+   */
+  async #resolveLocalMarkdownImage(sessionId, id, fail, requestId) {
+    try {
+      let raw = "";
+      try {
+        raw = Buffer.from(id.slice(LOCAL_IMG_PREFIX.length), "base64url").toString("utf8");
+      } catch {
+        raw = "";
+      }
+      if (!raw || raw.includes("\0")) return fail("bad-request", "invalid local image id");
+      const cwd = this.sessionCwd.get(sessionId) || "";
+      const abs = resolveMarkdownImageAbs(raw, cwd);
+      if (!abs) return fail("attachment-unavailable", "relative image path but session cwd is unknown");
+      let st;
+      try {
+        st = await stat(abs);
+      } catch {
+        return fail("attachment-unavailable", `local image not found: ${basename(abs)}`);
+      }
+      if (!st.isFile()) return fail("attachment-unavailable", "not a file");
+      if (st.size <= 0) return fail("attachment-unavailable", "empty image file");
+      if (st.size > LOCAL_IMG_MAX_BYTES) {
+        return fail("attachment-unavailable", `image too large (${st.size} bytes; max ${LOCAL_IMG_MAX_BYTES})`);
+      }
+      const head = await readFileHeader(abs, 16);
+      let mediaType = sniffImageMediaType(head);
+      if (!mediaType && head.length >= 2 && head[0] === 0x42 && head[1] === 0x4d) mediaType = "image/bmp";
+      if (!mediaType) return fail("attachment-unavailable", "not a supported image (png/jpeg/webp/gif/bmp)");
+      const bytes = await readFile(abs);
+      const name = basename(abs);
+      const transferId = await this.#reverseTransferAsUser(bytes, name, `local-images/${name}`);
+      console.log(`[adapter] local image resolve ${name} ${bytes.length}B ${mediaType}`);
+      return this.relay.respond(requestId, "attachment.resolve", {
+        ok: true,
+        data: { transferId, width: 0, height: 0, mediaType, bytes: bytes.length },
+      });
+    } catch (err) {
+      console.error("[adapter] local image resolve failed:", err?.message ?? err);
       return fail("resolve-failed", String(err?.message ?? err));
     }
   }
@@ -1583,6 +1755,7 @@ export class Adapter {
           .map((rec) => rec.event);
         const compacted = compactHistoryEvents(events, {
           sessionId,
+          cwd: this.sessionCwd.get(sessionId),
           remember: (info) => this.#rememberToolFull(info),
         });
         // DSH 条目的 seq 在 event 信封内；补到顶层作为客户端分页游标（beforeSeq）
