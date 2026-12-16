@@ -421,6 +421,42 @@ function opTimeMs(o: OpDir): number {
   return fromName === null ? o.mtimeMs : Math.max(o.mtimeMs, fromName);
 }
 
+/** 升级识别窗口：DSH 插件管理器升级 = 「卸载旧版」+「安装新版」两次相邻 operation
+ *  （本机/YC 实测间隔约 1s）。卸载后窗口内又出现同包安装记录 ⇒ 判为**升级/重装**，
+ *  凭据继续有效、不得清空（否则每次更新都退登、桥停、要重新登录）。
+ *  真卸载后隔很久（实测 ≥7 分钟）再装 ⇒ 仍按「遗留凭据」清除（保持 1.0.6 的修复语义）。 */
+const UPGRADE_WINDOW_MS = 5 * 60_000;
+
+/** 把 pnpm 操作记录分成「卸载」与「安装」两侧（`retro` 换版本单条操作两边都不算）。 */
+function classifyPackageOps(ops: OpDir[] | null): {
+  removals: Array<{ op: OpDir; atMs: number }>;
+  installs: Array<{ op: OpDir; atMs: number }>;
+} {
+  const removals: Array<{ op: OpDir; atMs: number }> = [];
+  const installs: Array<{ op: OpDir; atMs: number }> = [];
+  for (const o of ops ?? []) {
+    const markers = packageMarkers(o.log);
+    if (!markers) continue;
+    if (markers.has("-")) removals.push({ op: o, atMs: opTimeMs(o) });
+    else if (markers.has("+")) installs.push({ op: o, atMs: opTimeMs(o) });
+  }
+  return { removals, installs };
+}
+
+/** 卸载时刻之后、窗口内最早的一次同包安装操作（= 升级/重装证据）；没有则 null。 */
+function findUpgradeInstall(
+  installs: Array<{ op: OpDir; atMs: number }>,
+  removalAtMs: number,
+): { op: OpDir; atMs: number } | null {
+  let best: { op: OpDir; atMs: number } | null = null;
+  for (const inst of installs) {
+    if (inst.atMs < removalAtMs) continue;
+    if (inst.atMs - removalAtMs > UPGRADE_WINDOW_MS) continue;
+    if (!best || inst.atMs < best.atMs) best = inst;
+  }
+  return best;
+}
+
 /** 「登录态锚点」：这些文件的 mtime 代表**这次安装**最后一次真的动过登录态的时刻。
  *  ⚠ 只用这两个（**故意不含 config.json / device-id.json**，理由都有本机实证）：
  *    · `session.json` —— **只在登录成功时写**（设备码登录 index.ts 的 saveSession() 三处调用点），
@@ -475,25 +511,26 @@ function credentialFileCount(): number {
  *  「卸载后极短时间内就登录」（毫秒级打平，不可区分）这一种情形 ⇒ 按 fail-safe 方向（宁可留凭据、
  *  也不误登出用户）处理；真正"上一个版本留下的"凭据通常比卸载记录早几分钟到几天，不受影响。 */
 function checkStaleCredentials(ops: OpDir[] | null): {
-  verdict: "none" | "empty" | "settled" | "stale";
+  verdict: "none" | "empty" | "settled" | "stale" | "upgraded";
   newest: OpDir | null;
   atMs: number;
   credMs: number | null;
   files: number;
+  upgradeOp?: OpDir;
+  upgradeAtMs?: number;
 } {
   const credMs = loginStateMtimeMs();
   const files = credentialFileCount();
-  const removals: { op: OpDir; atMs: number }[] = [];
-  for (const o of ops ?? []) {
-    const markers = packageMarkers(o.log);
-    // 只认「只含 `- 本包`」的操作；同一操作里同时含 +/- ⇒ 标记 retro ⇒ 不算卸载记录
-    if (markers?.has("-")) removals.push({ op: o, atMs: opTimeMs(o) });
-  }
+  // 只认「只含 `- 本包`」的操作；同一操作里同时含 +/- ⇒ 标记 retro ⇒ 不算卸载记录
+  const { removals, installs } = classifyPackageOps(ops);
   if (!removals.length) return { verdict: "none", newest: null, atMs: 0, credMs, files };
   const newest = removals.reduce((a, b) => (b.atMs > a.atMs ? b : a));
   const base = { newest: newest.op, atMs: newest.atMs, credMs, files };
   if (files === 0) return { verdict: "empty", ...base };
   if (credMs !== null && credMs >= newest.atMs) return { verdict: "settled", ...base };
+  // 升级/重装：卸载之后窗口内又装回了本包 ⇒ 不是「遗留在磁盘上的旧凭据」
+  const up = findUpgradeInstall(installs, newest.atMs);
+  if (up) return { verdict: "upgraded", ...base, upgradeOp: up.op, upgradeAtMs: up.atMs };
   return { verdict: "stale", ...base };
 }
 
@@ -571,7 +608,13 @@ function reconcileInstallLedger(profileDir: string | null): { wiped: boolean; re
   //    场景：旧版（没有清理钩子）卸载 ⇒ 凭据留在磁盘上 ⇒ 装新版 ⇒ 新版把旧凭据当成自己的
   //          ⇒ 直接就是登录状态（用户实测复现）。这里在锚点之外额外做一次时间戳比对。
   const stale = checkStaleCredentials(ops);
-  if (stale.verdict === "stale") {
+  if (stale.verdict === "upgraded") {
+    stateLog(
+      `install-ledger: 判据 2b 发现卸载记录 ${stale.newest?.name}（${new Date(stale.atMs).toISOString()}），` +
+        `但 ${Math.max(0, Math.round(((stale.upgradeAtMs ?? 0) - stale.atMs) / 1000))}s 后又出现同包安装记录 ${stale.upgradeOp?.name}` +
+        `（${new Date(stale.upgradeAtMs ?? 0).toISOString()}）⇒ 判为升级/重装（pnpm 换版本），凭据保持、无需重新登录`,
+    );
+  } else if (stale.verdict === "stale") {
     const r = wipeLocalCredentials(
       `首次回溯：卸载记录 ${stale.newest?.name}（${new Date(stale.atMs).toISOString()}）晚于本机凭据` +
         `（${stale.credMs === null ? "凭据不存在" : new Date(stale.credMs).toISOString()}）` +
@@ -629,7 +672,15 @@ function reconcileInstallLedger(profileDir: string | null): { wiped: boolean; re
     );
   } else if (removals.length) {
     const newest = removals.reduce((a, b) => (b.mtimeMs > a.mtimeMs ? b : a));
-    if (sessionNewerThan(newest.mtimeMs)) {
+    const newAtMs = opTimeMs(newest);
+    const up = findUpgradeInstall(classifyPackageOps(ops).installs, newAtMs);
+    if (up) {
+      reason = "upgrade";
+      stateLog(
+        `install-ledger: 发现卸载记录 ${newest.name}，但 ${Math.max(0, Math.round((up.atMs - newAtMs) / 1000))}s 后又有同包安装记录 ${up.op.name}` +
+          `（升级/重装）⇒ 凭据保持、无需重新登录`,
+      );
+    } else if (sessionNewerThan(newAtMs)) {
       reason = "settled";
       stateLog(
         `install-ledger: 发现卸载记录 ${removals.map((o) => o.name).join(", ")}，但 session.json 比其中最新的还新` +
