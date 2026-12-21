@@ -158,6 +158,7 @@ node scripts/smoke-grant.mjs <u> <p>    # 手机授权模式冒烟
 | `computers_list` | 本账号电脑与在线状态 |
 | `sessions_list(computer, limit?)` | 某台电脑的会话（含 **cwd**、运行状态） |
 | `agent_run(computer, prompt, sessionId?/cwd?, idemKey?, softTimeoutMs?, depth?, chain?)` | 以 **DSH 后台 job** 形式派活并收集最终回复；用内建 `job_output` 读取 |
+| `agent_steer(computer, sessionId, prompt, images?)` | 给远端会话**插队引导**一条 prompt（DSH steer）：远端在下一步收到，不取消当前回合。用于 `agent_run` 之后追加/变更要求；`sessionId` 来自该次调用 |
 | `remote_jobs(computer, sessionId)` | 远端会话的后台任务（需目标机为新版桥） |
 | `remote_job_output(computer, sessionId, jobId, offset?)` | 读远端任务输出 |
 | `remote_job_kill(computer, sessionId, jobId, reason?)` | 终止远端任务 |
@@ -168,6 +169,9 @@ node scripts/smoke-grant.mjs <u> <p>    # 手机授权模式冒烟
 - 原生集成：这组工具属于 DSH 原生工具系统，任务以 DSH 后台 job 运行（关掉对话也会继续），远端执行同样受沙盒与审批策略约束。
 - **软超时**（默认 30 分钟）：任务继续跑，主 Agent 收到提醒后自行决定继续等待或 `job_kill`。
 - `idemKey` 幂等：同 key 复用同一任务，避免重复派发。
+- `agent_steer` 走 DSH 的 steer 语义（`sessions.steer` → `session/prompt mode:"steer"`）：
+  远端 Agent 在下一步看到这条 prompt，当前这一步不会被打断；会话已空闲时会唤醒它。
+  `images` 的形状与上限和 `agent_run` 相同（最多 5 张；单张 ≤8 MB，合计 ≤9 MB）。
 - 护栏：链式 `depth` ≤ 3、`chain` 命中目标即拒绝、每会话最多 2 个 `remote-agent` 任务。
 - 老桥（DSH ≤ 0.2.1）仍支持 `computers_list` / `sessions_list` / `agent_run`；仅 `remote_job_*` 需要目标机升级桥。
 

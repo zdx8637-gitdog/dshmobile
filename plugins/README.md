@@ -187,6 +187,7 @@ Lets an agent delegate tasks to agents on your other computers and get the resul
 | `computers_list` | Devices of this account with online status |
 | `sessions_list(computer, limit?)` | Conversations of one computer (id, title, **cwd**, running) |
 | `agent_run(computer, prompt, sessionId?/cwd?, idemKey?, softTimeoutMs?, depth?, chain?)` | Start a **DSH background job** that dispatches the prompt and collects the final answer; read it with the built-in `job_output` |
+| `agent_steer(computer, sessionId, prompt, images?)` | **Steer** the remote conversation: insert an extra prompt at the agent's next step (DSH steer) without cancelling its current turn. Use it to add requirements after `agent_run`; the target `sessionId` comes from that call |
 | `remote_jobs(computer, sessionId)` | Background jobs of that conversation (needs the **updated bridge** on that computer) |
 | `remote_job_output(computer, sessionId, jobId, offset?)` | Retained output of one remote job |
 | `remote_job_kill(computer, sessionId, jobId, reason?)` | Kill one remote job |
@@ -203,6 +204,10 @@ Lets an agent delegate tasks to agents on your other computers and get the resul
   as DSH background jobs (they keep running after the conversation closes) and
   remote execution follows the same sandbox and approval policy as local tools.
 - `idemKey` makes retries safe: the same key returns the existing job.
+- `agent_steer` uses the DSH steer semantics (`sessions.steer` → `session/prompt mode:"steer"`):
+  the remote agent sees the prompt at its next step; the current step is not interrupted.
+  If the session is already idle the steer wakes it. Images are accepted in the same shape
+  and limits as `agent_run` (up to 5; ≤8 MB each, ≤9 MB total).
 - Guards: chain `depth` ≤ 3, a target already present in `chain` is refused,
   at most 2 active `remote-agent` jobs per conversation.
 - Old bridges (DSH ≤ 0.2.1 era) still work for `computers_list`,

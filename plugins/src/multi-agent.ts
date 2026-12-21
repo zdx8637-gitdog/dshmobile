@@ -599,6 +599,12 @@ export function installMultiAgent(ctx: any, deps: Deps): boolean {
             }
           }
           let activeSid = reuse;
+          /** 新建会话的 id 是异步创建回来的；resolve 后 execute 可以把它直接返回给调用方
+           *  （sessionId 是之后 agent_steer 的必需入参，不能等 job 跑完才知道）。 */
+          let noteSessionReady: ((sid: string) => void) | null = null;
+          const sessionReady = new Promise<string>((resolve) => {
+            noteSessionReady = resolve;
+          });
 
           let jobIdRef = "";
           const jobId = jobs.start({
@@ -614,6 +620,7 @@ export function installMultiAgent(ctx: any, deps: Deps): boolean {
                     const innerC = cj?.data ?? cj;
                     activeSid = String(innerC?.data?.sessionId ?? innerC?.sessionId ?? "");
                     if (!activeSid) throw new Error("sessions.create returned no sessionId");
+                    noteSessionReady?.(activeSid);
                     handle.append(`[session] ${activeSid} (${cwd})\n`);
                   } else {
                     handle.append(`[session] reuse ${activeSid}\n`);
@@ -791,6 +798,7 @@ export function installMultiAgent(ctx: any, deps: Deps): boolean {
                     }
                   }
                 } catch (err: any) {
+                  noteSessionReady?.("");
                   return { status: "failed", detail: String(err?.message ?? err) };
                 }
               })();
@@ -806,7 +814,72 @@ export function installMultiAgent(ctx: any, deps: Deps): boolean {
 
           jobIdRef = String(jobId);
           if (idemKey) idem.set(idemKey, String(jobId));
-          return { jobId, computer: { deviceId, label: String(device.label ?? "") }, sessionId: activeSid || null };
+          let knownSid = activeSid;
+          if (!knownSid) {
+            // jobs.start 同步调用 run() 后立即返回：此时新会话还在 await rpc("sessions.create")。
+            // 等它最多 8 秒，把 sessionId 一并交回主 Agent（否则它拿不到可 steer 的目标）。
+            knownSid = await new Promise<string>((resolve) => {
+              const timer = setTimeout(() => resolve(""), 8000);
+              void sessionReady.then((sid) => {
+                clearTimeout(timer);
+                resolve(sid);
+              });
+            });
+          }
+          return {
+            jobId,
+            computer: { deviceId, label: String(device.label ?? "") },
+            sessionId: knownSid || null,
+          };
+        },
+      });
+
+      reg({
+        name: "agent_steer",
+        description:
+          "Steer a remote conversation: insert an additional prompt into a task you already dispatched with agent_run. The remote agent receives it at its next step as a DSH steering message, without cancelling the current turn. Use this when the user adds to or changes the requirements after dispatch — no new job is needed. Pass the target sessionId returned by agent_run (or found via sessions_list / job_output). If the session is already idle, the steer wakes it.",
+        parameters: {
+          type: "object",
+          properties: {
+            computer: { type: "string", description: "deviceId or unique computer label" },
+            sessionId: { type: "string", description: "Target remote conversation id (from agent_run, sessions_list, or job_output)" },
+            prompt: { type: "string", description: "The steering prompt to deliver to the remote agent" },
+            images: {
+              type: "array",
+              items: { type: "string" },
+              description:
+                "Optional: images to attach to the steering prompt. Each item is a local file path on THIS computer (absolute recommended) or a data:image/...;base64,... URL. Formats: png/jpeg/webp/gif; up to 5 images, ≤8 MB each, ≤9 MB total.",
+            },
+          },
+          required: ["computer", "sessionId", "prompt"],
+        },
+        output: { schema: { type: "object" }, render: (_a: any, v: any) => [{ type: "text", text: JSON.stringify(v) }] },
+        execute: async (args: any) => {
+          const wanted = String(args?.computer ?? "").trim();
+          const sessionId = String(args?.sessionId ?? "").trim();
+          const prompt = String(args?.prompt ?? "").trim();
+          if (!wanted || !sessionId || !prompt) throw new Error("computer, sessionId and prompt are required");
+          const imageBlocks = loadImageBlocks(args?.images);
+          const device = await resolveComputerDevice(wanted);
+          const deviceId = String(device.id ?? device.deviceId);
+          const j = await rpc(
+            deviceId,
+            "sessions.steer",
+            { sessionId, content: [...imageBlocks, { type: "text", text: prompt }] },
+            imageBlocks.length > 0 ? IMAGE_RPC_TIMEOUT_MS : 20_000,
+          );
+          const inner = unwrap(j);
+          if (inner && typeof inner === "object" && inner.ok === false) {
+            throw new Error(
+              `sessions.steer failed: ${String(inner.error?.code ?? "error")}: ${String(inner.error?.message ?? JSON.stringify(inner.error ?? inner))}`,
+            );
+          }
+          return {
+            steered: true,
+            computer: { deviceId, label: String(device.label ?? "") },
+            sessionId,
+            images: imageBlocks.length,
+          };
         },
       });
 
@@ -954,7 +1027,7 @@ export function installMultiAgent(ctx: any, deps: Deps): boolean {
       });
 
       installed = true;
-      deps.log("multi-agent: tools registered (computers_list, sessions_list, agent_run)");
+      deps.log("multi-agent: tools registered (computers_list, sessions_list, agent_run, agent_steer)");
     } catch (err: any) {
       deps.log(`multi-agent: registration failed: ${err?.message ?? err}`);
     }
