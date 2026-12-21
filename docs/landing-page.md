@@ -158,3 +158,14 @@ ALL PASS
 
 > relay 侧的安全事项单独登记在 **`D:\p\dshmobile-private\docs\security-findings.md`**（**SEC-001：JWT 签名密钥仍是示例默认值**，影响=任意账号接管；用户 2026-09-20 决定暂缓处理，已落账）。改 relay 前先读那一条。
 | d | 静态兜底文案 | `index.html` 里 `<span data-ver>v0.2.x</span>` 为静态兜底，运行时由 JS 覆盖 | 无需处理（无 JS 环境才可见） |
+
+---
+
+## 6. 2026-12-21 更新（插件 1.2.3 / 面板 v4）
+
+- 版本文案 1.1.2 → **1.2.3**；App 版本仍由 latest.json 动态渲染（1.0.11）。
+- `shots/pc-panel.webp` 换成 **v4 面板** 1840×1208 示意截图：来自 `pw-check/panel-harness` 的 `shot_connected` 场景（demo_user / 000000 / v1.2.3 / 通道 rpc）。
+- 去掉已不成立的「支持端到端加密 / 手机端不留缓存」说法；补 `agent_run images`、`agent_steer`、DSH 0.3.0 适配。
+- 面板案例改为 `.case--shot` 单列满宽；其余页面结构不变。
+- 已部署线上并镜像回 `dshmobile-landing/site/`：preview 22 项、download-flow 12 项、pair-inline 6 组、verify-qr 全过。
+
