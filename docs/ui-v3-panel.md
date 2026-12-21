@@ -1,3 +1,5 @@
+> ⚠ 本记录描述的三栏面板已被 **v4** 取代（2026-12-12），新记录见 [`ui-v4-panel.md`](./ui-v4-panel.md)。本文保留为历史。
+
 # PC 面板 v3 落地记录（2026-09-20）
 
 > 设计资产与施工单来自另一个智能体的工程 `D:\p\dshmobile-landing\ui-design\`（`DEPLOY-LIST.md` + `02-bridge-panel/spec.md` + 两个可点原型）。

@@ -9,6 +9,11 @@
 // UI v3（2026-09-20）：入口按钮换成 App 图标 + 状态点；面板改为「状态 / 登录 / 二维码」三块结构；
 // 二维码自绘加固（整数模块 + 内建 4 模块静区 + 两码同尺寸 + DPR 感知）。
 // UI v3.1（2026-09-29）：面板加「通道」指示 + 失败提示带通道/页面来源；版本号取不到时显示「版本未知」。
+// UI v4（2026-12-12）：按「纯设计资产 panel-v4.html」重做面板 ——
+//   · 三栏 → 两栏（左连接 / 右常驻二维码），E2EE 栏从界面移除（桥与协议保留）；
+//   · 动作分三层：连接层（主按钮 + 断开）/ 账号层（页脚 退出登录）/ 身份层（页脚 清除本机凭据），全部常驻、不可用置灰；
+//   · 二维码方向跟 mode 走（grant = 手机授权本机；pair = 让手机登录）；
+//   · 令牌全部换成 DSH 0.2.0 实测值；面板自带「外观」三态（浅/深/跟随系统，localStorage）。
 import * as React from "react";
 import { createSnapshotStore } from "@deepseek-ai/dsh-client-store";
 // qrcode-generator 会被构建进本 bundle（非 external）；CJS 库用默认导入 + 兜底
@@ -125,6 +130,7 @@ try {
 export const inject = ["slots", "connection"];
 
 
+/* ============================ 快照类型 ============================ */
 interface CardSnapshot {
   status: string;
   /** 当前实际使用的数据通道（rpc = 官方；http = 本地兜底；null/缺省 = 还没探测）。 */
@@ -137,8 +143,10 @@ interface CardSnapshot {
     deviceLabel?: string;
     /** 宿主**自己**推导的"本机已登录"（会话在手 或 本次填了密码）。缺省(undefined)=老宿主 → 退回旧判据。 */
     loggedIn?: boolean;
-    /** 是否随宿主启动自动连桥（默认 false = 必须用户点「保存并连接」）。 */
+    /** 是否随宿主启动自动连桥（默认 true）。 */
     autoConnect?: boolean;
+    /** Superagent（跨机 Agent）开关；缺省视为开启。 */
+    multiAgentEnabled?: boolean;
     bridgeStatus?: string;
     mode?: string;
     pairingCode?: string;
@@ -146,13 +154,13 @@ interface CardSnapshot {
     grantPairingId?: string;
     pairError?: string;
     registerError?: string;
+    // E2EE 字段保留在快照里（宿主仍下发），v4 面板不再展示
     e2eePubKey?: string;
     e2eePairingSecret?: string;
     e2eeCryptoVersion?: number;
     e2eePairingId?: string;
     e2eePairingExpiresAt?: string;
     e2eeDeviceId?: string;
-    // E2EE 运行时状态（宿主每次 /state 现读策略文件与 device-key.json）
     e2eeRequire?: boolean;
     e2eePinned?: boolean;
     e2eePeerKeyId?: string;
@@ -161,78 +169,19 @@ interface CardSnapshot {
   actions: Record<string, (...args: any[]) => Promise<any>>;
 }
 
-/* ============================ 设计令牌 ============================
-   教训（2026-09-23 用户反馈「按钮和底色一样、字还溢出边框」）：
-   不能拿 DSH 的 label/border 半透明令牌当**按钮文字/边框**用 —— 从用户本机正在运行的 DSH
-   （@deepseek-ai/dsh-client-ui-theme，抽取脚本 pw-check/panel-harness/sync-dsh-tokens.mjs）实测：
-     --dsw-alias-label-dimmed  浅色 #e1e5ee（白底 1.26:1 ≈ 隐形）／暗色 #43454a（#232324 上 1.45:1）
-     --dsw-alias-border-l3     浅色 #0000001f（白底几乎看不到边）
-   于是"极淡文字 + 透明底 + 极淡边"的 ghost 按钮在两种主题下都糊进底色。
-   现在改为自有调色板 `--dsm-*`（CSS 顶部按 body / body[data-ds-dark-theme] 给出两套值，
-   都按压在背景上的可读性选定；只有品牌蓝沿用 DSH 的 deepseek-450，两主题同值）。
-   主题仍然只认 body[data-ds-dark-theme]（DSH 的机制），不自己判断 prefers-color-scheme。 */
-const T = {
-  bg1: "var(--dsm-bg1)",
-  bg2: "var(--dsm-bg2)",
-  bg3: "var(--dsm-bg3)",
-  bgBase: "var(--dsm-bg-base)",
-  elev: "var(--dsm-elev)",
-  line1: "var(--dsm-line1)",
-  line2: "var(--dsm-line2)",
-  line3: "var(--dsm-line3)",
-  text: "var(--dsm-text)",
-  dim: "var(--dsm-text2)",
-  caption: "var(--dsm-caption)",
-  muted: "var(--dsm-muted)",
-  brand: "var(--dsm-brand)",
-  brandFill: "var(--dsm-brand-fill)",
-  brandFillHover: "var(--dsm-brand-fill-hover)",
-  brandSoft: "var(--dsm-brand-soft)",
-  brandWash: "var(--dsm-brand-wash)",
-  hover: "var(--dsm-hover)",
-  active: "var(--dsm-active)",
-  soft: "var(--dsm-soft)",
-  softHover: "var(--dsm-soft-hover)",
-  ok: "var(--dsm-ok)",
-  okBg: "var(--dsm-ok-bg)",
-  okLine: "var(--dsm-ok-line)",
-  okHover: "var(--dsm-ok-hover)",
-  warn: "var(--dsm-warn)",
-  warnBg: "var(--dsm-warn-bg)",
-  warnLine: "var(--dsm-warn-line)",
-  warnHover: "var(--dsm-warn-hover)",
-  off: "var(--dsm-off)",
-  danger: "var(--dsm-danger)",
-  dangerText: "var(--dsm-danger-text)",
-  dangerWash: "var(--dsm-danger-bg)",
-  dangerHover: "var(--dsm-danger-hover)",
-  dangerLine: "var(--dsm-danger-line)",
-  panelW: 360,
-  pad: 16,
-  labelW: 52,
-  rowGap: 10,
-  inputH: 32,
-  btnH: 32,
-  rLg: 12,
-  rMd: 10,
-  rSm: 8,
-  mono: 'ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace',
-} as const;
+/** 面板宽度：仅用于「遮罩被祖先裁剪」时的锚定兜底定位。 */
+const T = { panelW: 920 } as const;
 
 /* ============================ 二维码 ============================
-   规范要求：静区 ≥ 4 模块；模块必须是整数像素（否则暗色底下发灰发糊）。
-   实现要点：cell 取两张码中**最大模块数**来算 → 两张卡瓦片同尺寸；canvas 像素尺寸 = cell×(n+8)×DPR，
-   CSS 尺寸 = cell×(n+8) → 任意 DPR 下都是整数模块、不变形、静区恒为 4 模块。 */
-const QR_QUIET = 4; // 静区模块数（规范 4）
-const QR_TARGET = 138; // 目标瓦片边长，与设计稿一致
+   规范要求：静区 ≥ 4 模块；模块必须是整数像素（否则暗底上发灰发糊）。
+   cell 按真实模块数算 → canvas 像素 = cell×(n+8)×DPR，CSS = cell×(n+8)
+   ⇒ 任意 DPR 下都是整数模块、不变形、静区恒为 4 模块。 */
+const QR_QUIET = 4;
+const QR_TARGET = 147;
 const QR_CELL_MIN = 3;
 const QR_CELL_MAX = 6;
 
-interface QrPlan {
-  qrs: (any | null)[];
-  cell: number;
-  side: number;
-}
+interface QrPlan { qr: any | null; cell: number; side: number; }
 
 function buildQr(text: string): any | null {
   if (!text) return null;
@@ -246,16 +195,16 @@ function buildQr(text: string): any | null {
   }
 }
 
-function qrPlan(texts: string[]): QrPlan | null {
-  const qrs = texts.map(buildQr);
-  const maxN = qrs.reduce((m, q) => Math.max(m, q ? q.getModuleCount() : 0), 0);
-  if (!maxN) return null;
-  const cell = Math.min(QR_CELL_MAX, Math.max(QR_CELL_MIN, Math.floor(QR_TARGET / (maxN + QR_QUIET * 2))));
-  return { qrs, cell, side: cell * (maxN + QR_QUIET * 2) };
+function qrPlan(text: string): QrPlan | null {
+  const qr = buildQr(text);
+  if (!qr) return null;
+  const n = qr.getModuleCount();
+  const cell = Math.min(QR_CELL_MAX, Math.max(QR_CELL_MIN, Math.floor(QR_TARGET / (n + QR_QUIET * 2))));
+  return { qr, cell, side: cell * (n + QR_QUIET * 2) };
 }
 
-/** 把一张码画进 canvas：纯白底 + 纯黑模块 + 内建静区；空数据只清成白色（不再涂深色块）。 */
-function paintQr(canvas: HTMLCanvasElement | null, qr: any | null, plan: QrPlan | null) {
+/** 把码画进 canvas：纯白底 + 纯黑模块 + 内建静区；空数据只清成白色。 */
+function paintQr(canvas: HTMLCanvasElement | null, plan: QrPlan | null) {
   if (!canvas) return;
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
@@ -263,157 +212,254 @@ function paintQr(canvas: HTMLCanvasElement | null, qr: any | null, plan: QrPlan 
   const dpr = Math.min(Math.max(window.devicePixelRatio || 1, 1), 3);
   const px = Math.max(1, Math.round(side * dpr));
   const cell = Math.max(1, Math.round((plan ? plan.cell : QR_CELL_MIN) * dpr));
-  if (canvas.width !== px || canvas.height !== px) {
-    canvas.width = px;
-    canvas.height = px;
-  }
+  if (canvas.width !== px || canvas.height !== px) { canvas.width = px; canvas.height = px; }
   canvas.style.width = side + "px";
   canvas.style.height = side + "px";
   ctx.fillStyle = "#ffffff";
   ctx.fillRect(0, 0, px, px);
-  if (!qr) return;
-  const n = qr.getModuleCount();
+  if (!plan || !plan.qr) return;
+  const n = plan.qr.getModuleCount();
   const off = Math.floor((px - n * cell) / 2);
   ctx.fillStyle = "#000000";
   for (let r = 0; r < n; r++) {
     for (let c = 0; c < n; c++) {
-      if (qr.isDark(r, c)) ctx.fillRect(off + c * cell, off + r * cell, cell, cell);
+      if (plan.qr.isDark(r, c)) ctx.fillRect(off + c * cell, off + r * cell, cell, cell);
     }
   }
 }
 
 /* ============================ 样式（hover/focus 只能靠 CSS） ============================ */
 const STYLE_ID = "dshmobile-panel-style";
-// 调色板：浅色默认 = body{}，暗色 = body[data-ds-dark-theme]{}（与 DSH 的切换机制一致）。
-// 只往 body 上挂 --dsm-* 命名空间，不碰 DSH 自己的 --dsw-*。
-const CSS = `
+
+const CSS = `/* 调色板：与 DSH 0.2.0 设计平台实测值对齐（浅/暗两套）。
+   主题来源：body + body[data-ds-dark-theme]（DSH 的切换机制）；
+   面板自己的「外观」设置用 .dsm-shell[data-appearance] 覆盖，实现"只改这块面板"。 */
 body {
-  --dsm-bg1:#ffffff; --dsm-bg2:#f5f6f8; --dsm-bg3:#eceef2; --dsm-bg-base:#ffffff;
-  --dsm-elev:#e6e9ee;
-  --dsm-line1:#e3e6ec; --dsm-line2:#d3d8e0; --dsm-line3:#c3cad4;
-  --dsm-text:#14161a; --dsm-text2:#3d434b; --dsm-caption:#666d76; --dsm-muted:#8a9199;
-  --dsm-brand:#2f6ae8; --dsm-brand-fill:#2f6ae8; --dsm-brand-fill-hover:#2759cd;
-  --dsm-brand-soft:#b7c8fe; --dsm-brand-wash:rgba(86,134,254,.14);
-  --dsm-hover:rgba(20,22,26,.06); --dsm-active:rgba(20,22,26,.10);
-  --dsm-soft:#eef0f4; --dsm-soft-hover:#e2e6ec;
-  --dsm-ok:#0f7a48; --dsm-ok-bg:#e4f7ec; --dsm-ok-line:#9ed9bb; --dsm-ok-hover:#d5f1e1;
-  --dsm-warn:#8a5a00; --dsm-warn-bg:#fdf0d2; --dsm-warn-line:#e8c56b; --dsm-warn-hover:#fbe7bb;
-  --dsm-off:#8a9199;
-  --dsm-danger:#d92d20; --dsm-danger-text:#b3261e; --dsm-danger-bg:#fdecea;
-  --dsm-danger-hover:#fbdad6; --dsm-danger-line:#f0b3ae;
+  --dsm-page:#ffffff;
+  --dsm-bg:#ffffff; --dsm-raised:#f5f6f7; --dsm-raised2:#ebeef2; --dsm-fill:#f5f6f7;
+  --dsm-line1:#0000000a; --dsm-line2:#0000001a; --dsm-line3:#0000001f; --dsm-line4:#00000029;
+  --dsm-t1:#0f1115; --dsm-t2:#61666b; --dsm-t3:#81858c; --dsm-t4:#adb2b8;
+  --dsm-btn:#0f1115; --dsm-btn-fg:#ffffff; --dsm-btn-h:#43454a;
+  --dsm-sel:#adb2b8; --dsm-ok:#22c55e; --dsm-warn:#f59e0b; --dsm-err:#ec1313; --dsm-idle:#d4d4d4;
+  --dsm-ring:rgba(15,17,21,.14);
+  --dsm-whale-tile:#0f1115; --dsm-whale:#f9fafb;
 }
 body[data-ds-dark-theme] {
-  --dsm-bg1:#232324; --dsm-bg2:#2c2c2e; --dsm-bg3:#353638; --dsm-bg-base:#17171a;
-  --dsm-elev:#3a3d42;
-  --dsm-line1:#3a3d42; --dsm-line2:#474b51; --dsm-line3:#5c6169;
-  --dsm-text:#f4f6f8; --dsm-text2:#c9ced6; --dsm-caption:#9aa1aa; --dsm-muted:#767d86;
-  --dsm-brand:#5686fe; --dsm-brand-fill:#3a6ce0; --dsm-brand-fill-hover:#4a7ceb;
-  --dsm-brand-soft:#b7c8fe; --dsm-brand-wash:rgba(86,134,254,.18);
-  --dsm-hover:rgba(255,255,255,.08); --dsm-active:rgba(255,255,255,.14);
-  --dsm-soft:#35383d; --dsm-soft-hover:#41454b;
-  --dsm-ok:#5fd99e; --dsm-ok-bg:#24382e; --dsm-ok-line:#3f6b55; --dsm-ok-hover:#2b4538;
-  --dsm-warn:#f5c453; --dsm-warn-bg:#3d3318; --dsm-warn-line:#6f5c26; --dsm-warn-hover:#4b3f1d;
-  --dsm-off:#767d86;
-  --dsm-danger:#f2555a; --dsm-danger-text:#ff9d9d; --dsm-danger-bg:#3a2426;
-  --dsm-danger-hover:#482b2d; --dsm-danger-line:#6d4143;
+  --dsm-page:#17171a;
+  --dsm-bg:#232324; --dsm-raised:#2c2c2e; --dsm-raised2:#353638; --dsm-fill:#ffffff0a;
+  --dsm-line1:#ffffff0f; --dsm-line2:#ffffff1f; --dsm-line3:#ffffff29; --dsm-line4:#fff3;
+  --dsm-t1:#f9fafb; --dsm-t2:#cfd3d6; --dsm-t3:#adb2b8; --dsm-t4:#81858c;
+  --dsm-btn:#f9fafb; --dsm-btn-fg:#0f1115; --dsm-btn-h:#ebeef2;
+  --dsm-sel:#adb2b8; --dsm-ok:#22c55e; --dsm-warn:#f59e0b; --dsm-err:#f25a5a; --dsm-idle:#545557;
+  --dsm-ring:rgba(173,178,184,.22);
+  --dsm-whale-tile:#ffffff; --dsm-whale:#0f1115;
 }
+/* 面板级「外观」覆盖：只影响这块面板，不碰 DSH 的全局主题 */
+.dsm-shell[data-appearance="light"] {
+  --dsm-bg:#ffffff; --dsm-raised:#f5f6f7; --dsm-raised2:#ebeef2; --dsm-fill:#f5f6f7;
+  --dsm-line1:#0000000a; --dsm-line2:#0000001a; --dsm-line3:#0000001f; --dsm-line4:#00000029;
+  --dsm-t1:#0f1115; --dsm-t2:#61666b; --dsm-t3:#81858c; --dsm-t4:#adb2b8;
+  --dsm-btn:#0f1115; --dsm-btn-fg:#ffffff; --dsm-btn-h:#43454a;
+  --dsm-sel:#adb2b8; --dsm-ok:#22c55e; --dsm-warn:#f59e0b; --dsm-err:#ec1313; --dsm-idle:#d4d4d4;
+  --dsm-ring:rgba(15,17,21,.14);
+  --dsm-whale-tile:#0f1115; --dsm-whale:#f9fafb;
+}
+.dsm-shell[data-appearance="dark"] {
+  --dsm-bg:#232324; --dsm-raised:#2c2c2e; --dsm-raised2:#353638; --dsm-fill:#ffffff0a;
+  --dsm-line1:#ffffff0f; --dsm-line2:#ffffff1f; --dsm-line3:#ffffff29; --dsm-line4:#fff3;
+  --dsm-t1:#f9fafb; --dsm-t2:#cfd3d6; --dsm-t3:#adb2b8; --dsm-t4:#81858c;
+  --dsm-btn:#f9fafb; --dsm-btn-fg:#0f1115; --dsm-btn-h:#ebeef2;
+  --dsm-sel:#adb2b8; --dsm-ok:#22c55e; --dsm-warn:#f59e0b; --dsm-err:#f25a5a; --dsm-idle:#545557;
+  --dsm-ring:rgba(173,178,184,.22);
+  --dsm-whale-tile:#ffffff; --dsm-whale:#0f1115;
+}
+
+body { --dsm-font: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Helvetica Neue", Arial, sans-serif;
+  --dsm-mono: "SF Mono", "JetBrains Mono", "Fira Code", Consolas, "Liberation Mono", Menlo, monospace; }
+
+/* ---------- 侧栏入口（沿用 v3 结构） ---------- */
 .dsm-entry { display:flex; align-items:center; gap:9px; height:36px; padding:0 10px; width:calc(100% - 24px);
-  margin:0 12px; border:1px solid transparent; border-radius:10px; background:transparent; color:${T.text};
+  margin:0 12px; border:1px solid transparent; border-radius:10px; background:transparent; color:var(--dsm-t1);
   font-size:13.5px; font-weight:500; cursor:pointer; text-align:left; transition:background .16s, border-color .16s; }
-.dsm-entry:hover { background:${T.hover}; }
-.dsm-entry:active { background:${T.active}; }
-.dsm-entry:focus-visible { outline:none; border-color:${T.brand}; box-shadow:0 0 0 3px ${T.brandWash}; }
-.dsm-entry[data-open="true"] { background:${T.bg2}; border-color:${T.line2}; }
+.dsm-entry:hover { background:var(--dsm-fill); }
+.dsm-entry:focus-visible { outline:none; border-color:var(--dsm-sel); box-shadow:0 0 0 3px var(--dsm-ring); }
+.dsm-entry[data-open="true"] { background:var(--dsm-raised); border-color:var(--dsm-line2); }
 .dsm-entry__label { flex:1 1 auto; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.dsm-entry__status { display:flex; align-items:center; gap:5px; font-size:11.5px; font-weight:400; color:${T.caption}; flex:none; }
+.dsm-entry__status { display:flex; align-items:center; gap:5px; font-size:11.5px; font-weight:400; color:var(--dsm-t3); flex:none; }
 .dsm-entry__chev { flex:none; transition:transform .2s cubic-bezier(.4,0,.2,1); }
 .dsm-entry[data-open="true"] .dsm-entry__chev { transform:rotate(180deg); }
 .dsm-entry--rail { width:36px; height:36px; padding:0; margin:0; justify-content:center; position:relative; }
 .dsm-entry__badge { position:absolute; right:4px; bottom:4px; width:8px; height:8px; border-radius:50%;
-  box-shadow:0 0 0 1.5px ${T.bgBase}; }
-/* 弹窗遮罩：点空白处关闭。铺满视口（若被祖先的 transform 建了包含块，运行时自检后退回锚定模式）。 */
+  box-shadow:0 0 0 1.5px var(--dsm-page); }
+
+/* ---------- 遮罩与面板 ---------- */
 .dsm-overlay { position:fixed; inset:0; z-index:9999; background:rgba(0,0,0,.45);
   display:flex; align-items:center; justify-content:center; padding:24px; }
 .dsm-overlay--anchored { background:transparent; padding:0; display:block; }
-.dsm-panel { position:relative; box-sizing:border-box; width:${T.panelW}px; max-width:100%; max-height:100%;
-  overflow-y:auto; overscroll-behavior:contain; outline:none; padding:0 ${T.pad}px;
-  background:${T.bg1}; border:1px solid ${T.line2}; border-radius:${T.rLg}px; color:${T.text};
-  box-shadow:0 24px 64px rgba(0,0,0,.5), 0 2px 8px rgba(0,0,0,.35); }
-.dsm-panel--anchored { position:fixed; max-width:none; }
-.dsm-sec { padding:16px 0; }
-.dsm-sec + .dsm-sec { border-top:1px solid ${T.line1}; }
-.dsm-h { display:flex; align-items:center; justify-content:space-between; font-size:12.5px; font-weight:600;
-  color:${T.dim}; margin-bottom:12px; }
-.dsm-h__meta { font-size:11px; font-weight:400; color:${T.caption}; font-family:${T.mono}; }
-.dsm-row { display:grid; grid-template-columns:${T.labelW}px 1fr; gap:${T.rowGap}px; align-items:center; }
-.dsm-row + .dsm-row { margin-top:${T.rowGap}px; }
-.dsm-k { font-size:11px; color:${T.caption}; }
-.dsm-v { font-size:12.5px; color:${T.text}; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.dsm-v--mono { font-family:${T.mono}; font-size:12px; }
-.dsm-input { width:100%; box-sizing:border-box; height:${T.inputH}px; padding:0 10px; background:${T.bgBase};
-  border:1px solid ${T.line2}; border-radius:${T.rSm}px; color:${T.text}; font-size:13px; outline:none;
-  transition:border-color .16s, box-shadow .16s; }
-.dsm-input::placeholder { color:${T.muted}; }
-.dsm-input:focus { border-color:${T.brand}; box-shadow:0 0 0 3px ${T.brandWash}; }
-.dsm-btn { display:inline-flex; align-items:center; justify-content:center; gap:6px; box-sizing:border-box;
-  min-height:${T.btnH}px; padding:0 14px; border-radius:${T.rSm}px; font-size:13px; font-weight:600;
-  line-height:1.2; white-space:nowrap; flex:none; cursor:pointer;
-  border:1px solid ${T.line3}; background:${T.soft}; color:${T.text};
-  transition:background .16s, border-color .16s, color .16s; }
-.dsm-btn:hover { background:${T.softHover}; }
-.dsm-btn--brand { background:${T.brandFill}; border-color:${T.brandFill}; color:#fff; }
-.dsm-btn--brand:hover { background:${T.brandFillHover}; border-color:${T.brandFillHover}; }
-/* ghost = 中性实心按钮（保留历史类名，避免调用点漏改） */
-.dsm-btn--ghost { background:${T.soft}; border-color:${T.line3}; color:${T.text}; }
-.dsm-btn--ghost:hover { background:${T.softHover}; color:${T.text}; }
-/* 状态色按钮：允许明文（琥珀）/ 要求加密（绿），一眼看出当前政策 */
-.dsm-btn--warn { background:${T.warnBg}; border-color:${T.warnLine}; color:${T.warn}; }
-.dsm-btn--warn:hover { background:${T.warnHover}; }
-.dsm-btn--ok { background:${T.okBg}; border-color:${T.okLine}; color:${T.ok}; }
-.dsm-btn--ok:hover { background:${T.okHover}; }
-.dsm-btn--danger { background:${T.dangerWash}; border-color:${T.dangerLine}; color:${T.dangerText}; }
-.dsm-btn--danger:hover { background:${T.dangerHover}; }
-/* 小号：二维码卡片里的行内按钮。用 min-height 而不是固定 height ——
-   固定高度 + 文字换行 = 文字溢出边框（用户反馈的「允许明文」就是这样） */
-.dsm-btn--xs { min-height:24px; padding:0 10px; font-size:11.5px; border-radius:6px; font-weight:500; }
-.dsm-btn:disabled { opacity:.5; cursor:not-allowed; }
-.dsm-qr-card { background:${T.bg2}; border:1px solid ${T.line1}; border-radius:${T.rMd}px; padding:12px; }
-.dsm-qr-card + .dsm-qr-card { margin-top:10px; }
-.dsm-tile { display:inline-block; background:#fff; border-radius:${T.rSm}px; padding:0; line-height:0;
-  box-shadow:0 0 0 1px rgba(255,255,255,.10); }
-.dsm-tile canvas { display:block; border-radius:2px; }
-.dsm-code { font-family:${T.mono}; font-size:17px; font-weight:600; letter-spacing:.12em; color:${T.text}; }
-.dsm-pill { font-family:${T.mono}; font-size:11.5px; color:${T.caption}; background:${T.bgBase};
-  border-radius:999px; padding:2px 8px; }
-.dsm-err { display:flex; gap:8px; font-size:12px; line-height:18px; color:${T.dangerText};
-  background:${T.dangerWash}; border:1px solid ${T.dangerLine}; border-radius:${T.rSm}px; padding:8px 10px; margin-bottom:12px; }
-.dsm-note { font-size:12px; line-height:18px; color:${T.caption}; }
-.dsm-foot { display:flex; align-items:center; gap:10px; padding:12px 0 14px; }
-/* ---------- 横版（宽窗口）：细状态栏 + 三栏 ---------- */
-.dsm-bar { display:flex; align-items:center; gap:10px; height:44px; margin:0 -16px; padding:0 16px;
-  border-bottom:1px solid ${T.line1}; }
-.dsm-bar__title { font-size:13.5px; font-weight:600; color:${T.text}; flex:none; }
-.dsm-bar__state { display:flex; align-items:center; gap:6px; font-size:12px; color:${T.dim}; flex:none; }
-.dsm-bar__sep { width:1px; height:14px; background:${T.line2}; flex:none; }
-.dsm-bar__item { font-size:12px; color:${T.caption}; white-space:nowrap; overflow:hidden;
-  text-overflow:ellipsis; max-width:240px; }
-.dsm-bar__item--mono { font-family:${T.mono}; }
-.dsm-bar__ver { margin-left:auto; font-family:${T.mono}; font-size:11px; color:${T.caption}; flex:none; }
-.dsm-bar__link { flex:none; font-size:12px; color:${T.caption}; padding:0 6px; border-radius:6px; }
-.dsm-bar__link:hover { color:${T.text}; background:${T.hover}; }
-.dsm-bar__close { flex:none; width:26px; height:26px; border-radius:8px; border:1px solid transparent;
-  background:transparent; color:${T.caption}; cursor:pointer; font-size:13px; line-height:1; }
-.dsm-bar__close:hover { background:${T.hover}; color:${T.text}; }
-/* 三栏：等宽（320 + 1fr + 1fr）等高，卡片同构，底部动作对齐 */
-.dsm-cols { display:grid; grid-template-columns:320px 1fr 1fr; gap:16px; padding:16px 0 2px; align-items:stretch; }
-.dsm-col { min-width:0; display:flex; flex-direction:column; }
-.dsm-col > .dsm-h { margin-bottom:10px; }
-.dsm-colcard { flex:1 1 auto; display:flex; flex-direction:column; }
-.dsm-actions { margin-top:auto; }              /* 各栏底部动作落在同一基线 */
-.dsm-tilewrap { display:flex; justify-content:center; }  /* 二维码在卡内居中 */
-.dsm-rowgap { height:10px; flex:none; }
+.dsm-panel { position:relative; box-sizing:border-box; width:440px; max-width:100%; max-height:100%;
+  overflow-y:auto; overscroll-behavior:contain; outline:none; padding:0; background:transparent; border:0;
+  border-radius:28px; color:var(--dsm-t1); font-family:var(--dsm-font); font-size:14px; line-height:22px;
+  box-shadow:0 32px 80px rgba(0,0,0,.45), 0 2px 10px rgba(0,0,0,.3); }
 .dsm-panel--wide { width:920px; }
-`;
+.dsm-panel--anchored { position:fixed; max-width:none; }
+.dsm-shell { display:flex; flex-direction:column; background:var(--dsm-bg); border:.5px solid var(--dsm-line2);
+  border-radius:28px; color:var(--dsm-t1); }
+.dsm-i { display:block; flex:none; }
+
+/* ---------- 头部 ---------- */
+.dsm-head { display:flex; align-items:center; justify-content:space-between; gap:16px; height:56px; box-sizing:border-box;
+  padding:0 16px 0 20px; border-bottom:.5px solid var(--dsm-line1); flex:none; }
+.dsm-brand { display:flex; align-items:center; gap:10px; min-width:0; }
+.dsm-brand__name { font-size:14px; font-weight:500; line-height:22px; white-space:nowrap; }
+.dsm-status { display:inline-flex; align-items:center; gap:6px; font-size:12px; line-height:18px;
+  color:var(--dsm-t3); white-space:nowrap; }
+.dsm-dot { width:6px; height:6px; border-radius:50%; background:var(--dsm-idle); flex:none; }
+.dsm-dot--ok { background:var(--dsm-ok); } .dsm-dot--warn { background:var(--dsm-warn); }
+.dsm-dot--err { background:var(--dsm-err); }
+.dsm-account { font-size:12px; line-height:18px; color:var(--dsm-t4); padding-left:10px;
+  border-left:.5px solid var(--dsm-line2); margin-left:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.dsm-head__actions { display:flex; align-items:center; gap:6px; flex:none; }
+.dsm-iconbtn { width:30px; height:30px; border:0; border-radius:8px; background:transparent; color:var(--dsm-t2);
+  display:grid; place-items:center; cursor:pointer; transition:background .14s, color .14s; }
+.dsm-iconbtn:hover { background:var(--dsm-fill); color:var(--dsm-t1); }
+.dsm-iconbtn--sm { width:26px; height:26px; border-radius:7px; }
+
+/* ---------- 主体两栏 ---------- */
+.dsm-body { display:grid; grid-template-columns:minmax(0,1fr) 336px; gap:24px; padding:22px 24px 24px; }
+.dsm-col { min-width:0; }
+.dsm-col--form { display:flex; flex-direction:column; gap:14px; }
+.dsm-sect { margin:0; font-size:12px; line-height:18px; font-weight:500; color:var(--dsm-t3); }
+
+/* relay 行 */
+.dsm-relay { display:flex; align-items:center; gap:7px; min-width:0; color:var(--dsm-t3);
+  font-size:12px; line-height:18px; }
+.dsm-relay .dsm-i { color:var(--dsm-t4); }
+.dsm-relay__url { color:var(--dsm-t2); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.dsm-relay .dsm-link { margin-left:auto; }
+.dsm-input-inline { height:28px; flex:1 1 auto; }
+
+/* 错误条 */
+.dsm-alert { display:flex; gap:9px; align-items:flex-start; padding:10px 12px; border-radius:12px;
+  border:.5px solid color-mix(in srgb, var(--dsm-err) 34%, transparent);
+  background:color-mix(in srgb, var(--dsm-err) 9%, transparent); }
+.dsm-alert .dsm-i { color:var(--dsm-err); margin-top:2px; }
+.dsm-alert__body { min-width:0; flex:1 1 auto; }
+.dsm-alert__body p { margin:0; font-size:13px; line-height:20px; color:var(--dsm-t1); word-break:break-word; }
+.dsm-alert__body small { display:block; font-size:12px; line-height:18px; color:var(--dsm-t3); }
+.dsm-alert .dsm-link { align-self:center; }
+
+/* 表单 */
+.dsm-fields { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+.dsm-field { display:flex; flex-direction:column; gap:6px; min-width:0; }
+.dsm-field > span { font-size:12px; line-height:18px; color:var(--dsm-t3); }
+.dsm-input { width:100%; box-sizing:border-box; height:38px; padding:0 12px; border-radius:10px;
+  border:.5px solid var(--dsm-line2); background:var(--dsm-fill); color:var(--dsm-t1);
+  font-family:inherit; font-size:14px; line-height:22px; outline:none;
+  transition:border-color .14s, box-shadow .14s; }
+.dsm-input::placeholder { color:var(--dsm-t4); }
+.dsm-input:hover { border-color:var(--dsm-line3); }
+.dsm-input:focus { border-color:var(--dsm-sel); box-shadow:0 0 0 3px var(--dsm-ring); }
+
+/* 自动连接开关行 */
+.dsm-opt { display:flex; align-items:center; justify-content:space-between; gap:12px;
+  padding-top:12px; border-top:.5px solid var(--dsm-line1); }
+.dsm-opt__text { display:flex; flex-direction:column; gap:1px; min-width:0; }
+.dsm-opt__text b { font-weight:400; font-size:13px; line-height:20px; color:var(--dsm-t1); }
+.dsm-opt__text span { font-size:11px; line-height:16px; color:var(--dsm-t4); }
+.dsm-switch { width:34px; height:20px; border-radius:999px; border:0; background:var(--dsm-line3);
+  position:relative; cursor:pointer; flex:none; padding:0; transition:background .16s; }
+.dsm-switch i { position:absolute; top:2px; left:2px; width:16px; height:16px; border-radius:50%;
+  background:var(--dsm-bg); transition:left .16s, background .16s; }
+.dsm-switch[aria-checked="true"] { background:var(--dsm-btn); }
+.dsm-switch[aria-checked="true"] i { left:16px; background:var(--dsm-btn-fg); }
+
+.dsm-hint { margin:0; font-size:12px; line-height:18px; color:var(--dsm-t3); }
+.dsm-hint--center { text-align:center; max-width:236px; }
+.dsm-hint-link { border:0; background:none; padding:0; font:inherit; color:var(--dsm-t1); cursor:pointer;
+  text-decoration:underline; text-underline-offset:2px; }
+.dsm-hint-link:hover { color:var(--dsm-t2); }
+
+/* 动作行（常驻，不可用置灰） */
+.dsm-actions { display:flex; align-items:center; gap:8px; margin-top:auto; padding-top:2px; }
+.dsm-btn { height:36px; padding:0 16px; border-radius:10px; cursor:pointer;
+  border:.5px solid var(--dsm-line3); background:transparent; color:var(--dsm-t1);
+  font-family:inherit; font-size:13px; line-height:20px; font-weight:500;
+  display:inline-flex; align-items:center; justify-content:center; gap:6px;
+  white-space:nowrap; transition:background .14s, border-color .14s, color .14s; }
+.dsm-btn:hover { background:var(--dsm-fill); }
+.dsm-btn--primary { min-width:118px; background:var(--dsm-btn); border-color:transparent; color:var(--dsm-btn-fg); }
+.dsm-btn--primary:hover { background:var(--dsm-btn-h); }
+.dsm-btn--block { width:100%; }
+.dsm-btn--danger { background:var(--dsm-err); border-color:transparent; color:#fff; }
+.dsm-btn--danger:hover { background:var(--dsm-err); filter:brightness(1.08); }
+.dsm-btn:disabled { opacity:.42; cursor:not-allowed; }
+.dsm-btn:disabled:hover { background:transparent; }
+.dsm-btn--primary:disabled:hover { background:var(--dsm-btn); }
+.dsm-link { border:0; background:none; padding:0; font-family:inherit; font-size:12px; line-height:18px;
+  color:var(--dsm-t3); cursor:pointer; text-decoration:none; transition:color .14s; }
+.dsm-link:hover { color:var(--dsm-t1); }
+.dsm-link:disabled { opacity:.4; cursor:not-allowed; }
+.dsm-link--danger:hover { color:var(--dsm-err); }
+
+/* ---------- 二维码卡 ---------- */
+.dsm-qr-card { background:var(--dsm-raised); border:.5px solid var(--dsm-line1); border-radius:20px;
+  padding:16px 18px; display:flex; flex-direction:column; gap:12px; }
+.dsm-qr-head { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.dsm-qr-head b { font-size:13px; line-height:20px; font-weight:500; }
+.dsm-ttl { font-family:var(--dsm-mono); font-size:12px; line-height:18px; color:var(--dsm-t3); }
+.dsm-qr-wrap { display:flex; flex-direction:column; align-items:center; gap:10px; }
+.dsm-qr-tile { position:relative; width:172px; height:172px; border-radius:14px; background:#fff;
+  border:.5px solid rgba(0,0,0,.06); display:grid; place-items:center;
+  box-shadow:0 1px 2px rgba(0,0,0,.10), 0 6px 20px rgba(0,0,0,.08); }
+.dsm-qr-tile canvas { display:block; border-radius:2px; }
+.dsm-qr-tile--dead { background:transparent; border:.5px dashed var(--dsm-line3); box-shadow:none; }
+.dsm-qr-tile--dead canvas { opacity:.06; filter:blur(2px); }
+.dsm-qr-dead { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center;
+  justify-content:center; gap:4px; color:var(--dsm-t3); font-size:12px; line-height:18px; }
+.dsm-qr-dead b { font-size:13px; line-height:20px; font-weight:500; color:var(--dsm-t2); }
+.dsm-code { display:flex; align-items:center; gap:2px; }
+.dsm-code b { font-family:var(--dsm-mono); font-size:16px; line-height:24px; font-weight:600; letter-spacing:.16em; }
+.dsm-code--dead b { color:var(--dsm-t4); letter-spacing:.3em; }
+.dsm-qr-card .dsm-btn { margin-top:2px; }
+
+/* ---------- 偏好条（外观 + Superagent） ---------- */
+.dsm-prefs { display:flex; align-items:center; gap:24px; padding:14px 24px; border-top:.5px solid var(--dsm-line1); }
+.dsm-prefs__label { font-size:12px; line-height:18px; color:var(--dsm-t3); flex:none; }
+.dsm-cubes { display:flex; gap:8px; flex:1 1 auto; max-width:430px; }
+.dsm-cube { flex:1 1 0; height:58px; padding:0; border-radius:14px; cursor:pointer;
+  border:.5px solid var(--dsm-line4); background:transparent; color:var(--dsm-t1);
+  display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px;
+  font-family:inherit; font-size:12.5px; line-height:18px; transition:background .14s, border-color .14s; }
+.dsm-cube:hover { background:var(--dsm-raised); }
+.dsm-cube[aria-pressed="true"] { background:var(--dsm-raised2); border-color:var(--dsm-sel); }
+.dsm-prefs__right { margin-left:auto; display:flex; align-items:center; gap:10px; }
+
+/* ---------- 页脚 ---------- */
+.dsm-foot { display:flex; align-items:center; justify-content:space-between; gap:16px;
+  padding:10px 24px 12px; border-top:.5px solid var(--dsm-line1); }
+.dsm-meta { display:flex; align-items:center; gap:6px; flex-wrap:wrap; font-size:12px; line-height:18px; color:var(--dsm-t3); }
+.dsm-meta i { width:2px; height:2px; border-radius:50%; background:var(--dsm-t4); display:block; }
+.dsm-mono { font-family:var(--dsm-mono); font-size:11.5px; }
+.dsm-foot-actions { display:flex; align-items:center; gap:14px; }
+
+/* ---------- 确认框 ---------- */
+.dsm-dialog { position:fixed; inset:0; z-index:10000; display:grid; place-items:center; background:rgba(0,0,0,.45); }
+.dsm-dialog__card { width:404px; max-width:calc(100vw - 48px); background:var(--dsm-bg);
+  border:.5px solid var(--dsm-line2); border-radius:20px; padding:20px;
+  box-shadow:0 32px 80px rgba(0,0,0,.45); }
+.dsm-dialog__card h3 { margin:0 0 8px; font-size:15px; line-height:24px; font-weight:500; color:var(--dsm-t1); }
+.dsm-dialog__card p { margin:0; font-size:12.5px; line-height:20px; color:var(--dsm-t3); }
+.dsm-dialog__actions { display:flex; justify-content:flex-end; gap:8px; margin-top:18px; }
+
+/* ---------- 窄窗口：单列 ---------- */
+.dsm-shell--narrow .dsm-head { height:auto; min-height:56px; padding:8px 12px 8px 14px; flex-wrap:wrap; }
+.dsm-shell--narrow .dsm-account { display:none; }
+.dsm-shell--narrow .dsm-body { grid-template-columns:minmax(0,1fr); gap:18px; padding:18px 16px 20px; }
+.dsm-shell--narrow .dsm-prefs { flex-wrap:wrap; gap:12px; padding:12px 16px; }
+.dsm-shell--narrow .dsm-cubes { flex:1 1 100%; max-width:none; }
+.dsm-shell--narrow .dsm-prefs__right { margin-left:0; }
+.dsm-shell--narrow .dsm-foot { padding:10px 16px 12px; flex-wrap:wrap; gap:8px; }`;
+
 function ensureStyle() {
   if (typeof document === "undefined") return;
   if (document.getElementById(STYLE_ID)) return;
@@ -423,82 +469,103 @@ function ensureStyle() {
   document.head.appendChild(el);
 }
 
-/* ============================ 图标 ============================ */
-// 鲸鱼图标 path（= App 图标同款；由注入脚本写入，见仓库 README 说明）
+/* ============================ 图标（取自 DSH 官方图标集） ============================ */
+const ICONS: Record<string, string> = {
+  close: '<path d="M2.5 2.5L13.5 13.5" stroke="currentColor"></path><path d="M13.5 2.5L2.5 13.5" stroke="currentColor"></path>',
+  copy: '<rect x="1.52075" y="4.07373" width="10.3932" height="10.3932" rx="2" stroke="currentColor"></rect><path d="M11.9792 1.53296C13.36 1.53296 14.4792 2.65225 14.4792 4.03296V9.42847C14.4792 10.3756 13.9521 11.1987 13.1755 11.6228V10.3298C13.3652 10.0787 13.4792 9.7674 13.4792 9.42847V4.03296C13.4792 3.20453 12.8077 2.53296 11.9792 2.53296H6.58374C6.27966 2.53301 5.99684 2.6235 5.7605 2.77905H4.42358C4.93086 1.97872 5.83457 1.45961 6.85889 1.45961H11.9792C12.8077 1.45961 13.4792 1.45961 13.4792 1.45961Z" stroke="currentColor" fill="none"></path><path d="M3.52075 1.5H11.9792" stroke="currentColor" opacity="0"></path>',
+  refresh: '<path d="M14.5001 8C14.5 9.28552 14.1188 10.5422 13.4045 11.611C12.6903 12.6799 11.6752 13.5129 10.4875 14.0049C9.29982 14.4968 7.99295 14.6255 6.73212 14.3747C5.4713 14.124 4.31314 13.505 3.4041 12.596C2.49514 11.687 1.87614 10.5288 1.62537 9.26798C1.37459 8.00716 1.50331 6.70028 1.99525 5.51261C2.48719 4.32494 3.32025 3.30981 4.3891 2.59557C5.45795 1.88134 6.71458 1.50008 8.0001 1.5C9.9001 1.5 11.5046 2.45587 12.5001 3.5" stroke="currentColor"></path><path d="M13.5 1.5V4.5H10.5" stroke="currentColor"></path>',
+  check: '<path d="M2.25 8.5L5.49732 11.7473C5.90519 12.1552 6.57263 12.1344 6.95426 11.7018L13.75 4" stroke="currentColor"></path>',
+  warning: '<path d="M8 14.5C11.5899 14.5 14.5 11.5899 14.5 8C14.5 4.41015 11.5899 1.5 8 1.5C4.41015 1.5 1.5 4.41015 1.5 8C1.5 11.5899 4.41015 14.5 8 14.5Z" stroke="currentColor"></path><path d="M8 4.29199V9.79199" stroke="currentColor"></path><path d="M8 10.708V11.708" stroke="currentColor"></path>',
+  link: '<path d="M6.59961 9.40051C6.82779 9.6334 7.10015 9.81842 7.40074 9.94472C7.70132 10.071 8.02409 10.1361 8.35013 10.1361C8.67618 10.1361 8.99894 10.071 9.29953 9.94472C9.60011 9.81842 9.87247 9.6334 10.1007 9.40051L12.9015 6.59967C13.3658 6.13541 13.6266 5.50572 13.6266 4.84915C13.6266 4.19258 13.3658 3.56289 12.9015 3.09863C12.4373 2.63436 11.8076 2.37354 11.151 2.37354C10.4944 2.37354 9.86472 2.63436 9.40046 3.09863L8.40046 4.09863" stroke="currentColor"></path><path d="M9.40039 6.59949C9.17221 6.3666 8.89985 6.18158 8.59926 6.05528C8.29868 5.92902 7.97591 5.86389 7.64987 5.86389C7.32382 5.86389 7.00106 5.92902 6.70047 6.05528C6.39989 6.18158 6.12753 6.3666 5.89935 6.59949L3.09855 9.40033C2.63428 9.86459 2.37347 10.4943 2.37347 11.1509C2.37347 11.8074 2.63428 12.4371 3.09855 12.9014C3.56281 13.3656 4.1925 13.6265 4.84907 13.6265C5.50564 13.6265 6.13533 13.3656 6.59959 12.9014L7.59959 11.9014" stroke="currentColor"></path>',
+  sun: '<path d="M8.00007 11.8117C10.1052 11.8117 11.8117 10.1052 11.8117 8.00007C11.8117 5.89499 10.1052 4.18848 8.00007 4.18848C5.89499 4.18848 4.18848 5.89499 4.18848 8.00007C4.18848 10.1052 5.89499 11.8117 8.00007 11.8117Z" stroke="currentColor"></path><path d="M13.3899 8H15.1499" stroke="currentColor"></path><path d="M11.8115 11.8115L13.0556 13.0556" stroke="currentColor"></path><path d="M8 13.3901V15.1501" stroke="currentColor"></path><path d="M4.18868 11.8115L2.94458 13.0556" stroke="currentColor"></path><path d="M2.6101 8H0.850098" stroke="currentColor"></path><path d="M4.18868 4.18856L2.94458 2.94446" stroke="currentColor"></path><path d="M8 2.6101V0.850098" stroke="currentColor"></path><path d="M11.8115 4.18856L13.0556 2.94446" stroke="currentColor"></path>',
+  moon: '<path d="M14.1127 8.70663C14.2576 8.60602 14.4627 8.71355 14.4386 8.88834C14.2901 9.96567 13.8731 10.9912 13.2229 11.8692C12.479 12.8735 11.4613 13.6421 10.2917 14.0829C9.1222 14.5236 7.85038 14.6179 6.62865 14.3543C5.40692 14.0907 4.28709 13.4805 3.40332 12.5967C2.51955 11.7129 1.90931 10.5931 1.64572 9.37135C1.38212 8.14962 1.47635 6.87779 1.91711 5.70825C2.35787 4.5387 3.12647 3.52103 4.13083 2.77714C5.13518 2.03325 6.3346 1.60158 7.58055 1.53714C7.73591 1.52946 7.8437 1.68044 7.79953 1.82921C7.34465 3.39972 7.43531 5.08493 8.05493 6.59554C8.67455 8.10616 9.785 9.35163 11.2047 10.1264C11.8366 10.4719 12.5073 10.7122 13.195 10.8426C13.3489 10.8713 13.3822 11.0577 13.2598 11.1535C12.9499 11.3965 12.6228 11.6117 12.2812 11.7975" stroke="currentColor"></path>',
+  monitor: '<path d="M13.5 2.5H2.5C1.94772 2.5 1.5 2.94772 1.5 3.5V11.5C1.5 12.0523 1.94772 12.5 2.5 12.5H13.5C14.0523 12.5 14.5 12.0523 14.5 11.5V3.5C14.5 2.94772 14.0523 2.5 13.5 2.5Z" stroke="currentColor"></path><path d="M5 14.5H11" stroke="currentColor"></path>',
+};
+
+function Icon({ name, size = 16 }: { name: string; size?: number }) {
+  return (
+    <svg className="dsm-i" width={size} height={size} viewBox="0 0 16 16" fill="none" strokeWidth={1.3}
+      aria-hidden="true" dangerouslySetInnerHTML={{ __html: ICONS[name] ?? "" }} />
+  );
+}
+
 const WHALE_PATH = "M31.659 6.777L31.898 6.840L32.068 7.018L32.686 8.373L32.962 8.772L33.214 9.023L33.732 9.385L35.766 10.440L36.204 10.748L36.660 11.164L37.128 11.882L37.440 12.794L38.477 11.907L39.447 11.404L40.470 11.117L42.384 10.867L42.943 10.667L43.541 10.266L44.557 9.211L44.856 9.039L45.096 9.039L45.255 9.117L45.496 9.490L45.585 10.088L45.544 11.005L45.343 12.121L44.922 13.317L44.314 14.394L43.504 15.351L42.783 15.963L41.746 16.593L40.431 17.163L38.716 17.691L38.506 17.863L38.451 18.062L38.470 19.298L38.284 20.654L37.923 22.010L37.400 23.393L36.284 23.158L35.486 23.233L35.048 23.387L34.569 23.674L34.038 24.242L30.672 31.459L28.549 35.865L27.831 35.415L26.914 34.702L25.997 33.858L25.349 33.174L23.993 31.459L21.075 27.113L19.678 25.279L18.630 24.123L17.863 23.393L16.786 22.512L15.869 21.872L14.633 21.163L13.317 20.560L11.523 19.974L10.008 19.652L8.174 19.500L6.499 19.608L5.861 19.736L5.268 19.936L5.040 20.136L4.922 20.375L4.872 21.292L4.970 22.608L5.208 24.043L5.488 25.199L5.966 26.675L6.523 28.030L7.244 29.426L7.967 30.582L8.886 31.818L9.766 32.815L10.766 33.783L11.643 34.505L12.799 35.302L13.796 35.857L14.952 36.339L15.869 36.574L16.746 36.631L17.384 36.534L17.863 36.298L18.163 35.925L18.226 35.566L18.159 35.207L17.375 33.772L17.212 33.293L17.157 32.855L17.210 32.416L17.424 32.023L17.783 31.805L18.102 31.778L18.541 31.846L19.219 32.084L20.574 32.766L22.249 33.762L25.040 35.540L26.316 36.257L27.632 36.819L28.509 37.057L28.971 37.121L29.247 36.324L34.609 24.883L34.758 24.641L35.088 24.308L35.407 24.109L35.925 23.953L36.603 23.986L41.826 25.665L42.145 25.827L42.559 26.236L42.843 26.874L42.872 27.352L42.798 27.751L40.623 32.496L40.989 32.636L41.188 32.774L41.521 33.293L41.656 34.011L41.597 34.809L41.400 35.447L41.081 36.085L40.723 36.603L40.271 37.092L39.793 37.457L39.195 37.766L38.636 37.924L37.919 37.997L37.121 39.663L36.722 40.076L36.204 40.358L35.845 40.444L35.327 40.439L31.818 39.417L30.981 40.040L29.984 40.677L29.027 41.194L28.030 41.637L27.033 41.999L25.598 42.399L24.163 42.674L23.166 42.795L20.813 42.879L18.740 42.713L16.627 42.318L14.394 41.638L12.440 40.798L10.486 39.683L8.692 38.369L6.962 36.762L6.061 35.760L5.368 34.888L4.202 33.134L3.262 31.300L2.541 29.346L2.225 28.150L2.030 27.153L1.827 25.080L1.823 23.884L1.909 22.687L2.225 20.734L2.623 19.258L3.187 17.743L3.904 16.268L4.581 15.152L5.574 13.836L6.539 12.796L7.735 11.756L8.892 10.963L10.008 10.359L10.845 10.001L11.922 9.638L12.919 9.400L14.354 9.204L15.750 9.162L17.225 9.278L18.780 9.570L20.574 8.806L21.970 8.321L23.126 8.039L24.203 7.912L25.040 7.924L25.558 8.003L26.037 8.170L26.253 8.413L26.246 8.533L26.156 8.660L25.478 9.081L25.108 9.410L24.863 9.729L24.671 10.128L24.592 10.566L24.631 11.005L24.787 11.443L25.070 11.882L25.558 12.344L27.113 13.504L28.509 14.738L29.466 15.696L31.459 17.899L32.097 18.531L32.775 19.071L33.333 19.430L33.892 19.711L34.051 19.720L34.230 19.498L34.537 18.740L34.866 17.584L34.863 17.225L34.769 17.094L32.974 15.878L32.297 15.290L31.725 14.673L31.287 14.035L31.003 13.477L30.718 12.719L30.527 11.962L30.407 11.005L30.394 10.167L30.564 8.772L30.799 7.935L31.092 7.257L31.380 6.878L31.644 6.778ZM42.783 19.969L43.222 19.965L43.780 20.051L44.498 20.251L45.056 20.482L45.654 20.809L46.212 21.201L47.056 22.010L47.419 22.488L47.816 23.166L48.098 23.844L48.286 24.482L48.410 25.279L48.414 25.797L48.296 26.077L48.006 26.248L47.648 26.216L47.386 25.957L47.173 24.721L46.970 24.092L46.614 23.365L46.095 22.648L45.455 22.039L44.657 21.523L43.979 21.238L42.743 20.981L42.584 20.894L42.413 20.654L42.409 20.335L42.544 20.110L42.761 19.976ZM26.515 20.288L26.954 20.277L27.472 20.362L28.349 20.727L28.907 21.122L29.346 21.526L30.154 22.488L30.554 23.126L30.905 23.844L31.112 24.442L31.263 25.239L31.232 25.638L31.100 25.867L30.861 26.045L30.463 26.171L29.785 26.171L29.226 26.001L28.668 25.646L28.263 25.199L28.061 24.801L27.945 24.322L28.014 23.206L27.971 22.807L27.839 22.488L27.592 22.165L27.313 21.952L26.954 21.795L25.877 21.664L25.678 21.557L25.506 21.372L25.464 21.013L25.638 20.705L25.997 20.442L26.479 20.295ZM42.424 21.959L42.743 21.952L43.182 22.031L44.019 22.319L44.737 22.754L45.422 23.405L45.698 23.764L45.984 24.282L46.295 25.199L46.391 26.077L46.294 26.316L46.132 26.446L45.933 26.490L45.774 26.457L45.552 26.276L45.380 25.399L45.191 24.841L44.829 24.203L44.454 23.764L44.059 23.433L43.501 23.110L42.943 22.914L42.384 22.819L42.185 22.678L42.093 22.488L42.096 22.289L42.185 22.112L42.401 21.970ZM26.236 22.636L26.595 22.665L26.794 22.805L26.895 22.967L26.925 23.365L26.794 23.603L26.635 23.727L26.396 23.788L26.116 23.734L25.948 23.604L25.824 23.405L25.790 23.166L25.864 22.927L25.997 22.759L26.209 22.648ZM42.225 23.761L42.663 23.785L43.222 24.000L43.740 24.349L44.059 24.690L44.399 25.279L44.552 25.797L44.561 26.196L44.418 26.410L44.179 26.488L43.939 26.411L43.784 26.196L43.600 25.518L43.301 25.088L42.823 24.714L42.186 24.522L42.026 24.395L41.942 24.163L41.968 24.003L42.080 23.844L42.220 23.764ZM35.925 24.958L36.404 24.946L41.348 26.546L41.642 26.794L41.760 27.033L41.791 27.273L41.678 27.671L39.220 33.014L39.197 33.134L39.593 33.158L39.640 33.174L39.609 33.214L39.155 33.421L38.716 33.544L37.281 33.722L36.284 33.961L35.526 34.369L35.242 34.649L35.073 34.928L34.959 35.287L34.956 35.646L35.043 36.005L35.202 36.324L35.553 36.762L35.925 37.097L36.898 37.679L36.340 38.955L36.030 39.234L35.726 39.324L35.367 39.279L30.423 37.811L30.091 37.560L29.972 37.161L30.048 36.842L30.764 35.287L35.395 25.399L35.621 25.120L35.921 24.960ZM36.404 25.627L36.643 25.632L36.922 25.751L37.101 25.957L37.172 26.156L37.179 26.396L37.083 26.675L36.922 26.852L36.683 26.965L36.364 26.976L36.164 26.896L35.959 26.715L35.844 26.435L35.844 26.196L35.952 25.917L36.124 25.745L36.366 25.638ZM38.078 26.188L38.261 26.236L38.364 26.396L38.318 26.595L38.198 26.687L37.998 26.685L37.851 26.515L37.885 26.316L38.047 26.196ZM37.520 26.983L37.839 26.980L38.038 27.061L38.265 27.273L38.359 27.472L38.373 27.751L38.292 27.990L38.118 28.194L37.879 28.317L37.600 28.340L37.400 28.276L37.183 28.110L37.041 27.871L37.007 27.592L37.073 27.352L37.264 27.113L37.487 26.994ZM35.766 27.263L36.005 27.274L36.244 27.378L36.421 27.552L36.528 27.791L36.536 28.070L36.448 28.309L36.284 28.490L36.045 28.613L35.766 28.634L35.526 28.556L35.326 28.389L35.203 28.150L35.193 27.831L35.279 27.592L35.486 27.382L35.726 27.273ZM37.201 28.588L37.383 28.589L37.523 28.708L37.558 28.907L37.440 29.083L37.241 29.131L37.038 28.987L37.029 28.748L37.200 28.589Z";
-const WhaleTile = React.memo(function WhaleTile({ size = 22 }: { size?: number }) {
+function WhaleTile({ size = 22 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 50 50" fill="none" aria-hidden="true" style={{ display: "block", flex: "none" }}>
-      <rect width="50" height="50" rx="11" fill="#ffffff" />
-      <path d={WHALE_PATH} fill="#0f1115" />
+      <rect width="50" height="50" rx="11" fill="var(--dsm-whale-tile)" />
+      <path d={WHALE_PATH} fill="var(--dsm-whale)" />
     </svg>
   );
-});
+}
 
-const Chevron = React.memo(function Chevron({ open }: { open: boolean }) {
+function Chevron({ open }: { open: boolean }) {
   void open;
   return (
     <svg className="dsm-entry__chev" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" aria-hidden="true">
       <path d="M6 15l6-6 6 6" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
-});
+}
 
 /* ============================ 状态映射 ============================ */
 type DotKind = "ok" | "warn" | "off" | "err";
-const DOT_COLOR: Record<DotKind, string> = { ok: T.ok, warn: T.warn, off: T.off, err: T.danger };
 
 function bridgeState(snap: CardSnapshot | null): { kind: DotKind; text: string } {
   const v: any = snap?.value ?? {};
-  const errText = `${v.pairError ?? ""} ${v.registerError ?? ""}`;
-  if (/401|unauthor|invalid|密码|登录失败|revoked|过期/.test(errText)) return { kind: "err", text: "需要重新登录" };
+  const err = String(v.pairError ?? "") + " " + String(v.registerError ?? "");
+  const logged = v.loggedIn === true || (v.loggedIn === undefined && Boolean(v.username));
+  // 「登录失效」只认令牌类错误（Token expired / unauthorized / revoked）；密码错走「登录失败」
+  if (/token\s*expired|unauthori|revoked|令牌|已过期/i.test(err)) return { kind: "err", text: "登录失效" };
+  if (err.trim()) return { kind: "err", text: "登录失败" };
   if (snap?.status !== "ok") {
     return /connecting/.test(String(snap?.status ?? "")) ? { kind: "warn", text: "连接中…" } : { kind: "off", text: "未连接" };
   }
-  /* ④ 登录态判据（1.0.4 引入 loggedIn，1.0.5 沿用）：
-     · v.loggedIn === false ⇒ 明确"没凭据"：即使 bridgeStatus 是 running 也不显示「已连接」
-       （避免"用户名预填着、其实桥没跑"被显示成已连接）；
-     · v.loggedIn === undefined ⇒ 老宿主（没有该字段）→ **完全沿用旧判据**，不改变旧行为。 */
-  if (v.loggedIn === false) {
+  if (v.loggedIn === false && !v.username) {
     if (v.bridgeStatus === "running") return { kind: "warn", text: "桥运行中" };
-    if (v.bridgeStatus === "needs-login") return { kind: "warn", text: "待登录" };
     return { kind: "off", text: "未连接" };
   }
-  if (v.bridgeStatus === "running" && v.username) return { kind: "ok", text: "已连接" };
-  // 桥让位/被顶替：本机还有另一个桥实例在跑（旧版本孤儿或另一个 DSH 实例），本桥已主动退出
   if (/另一个桥实例|已让位/.test(String(v.bridgeStatus ?? ""))) return { kind: "warn", text: "另一个桥实例在运行" };
+  if (v.bridgeStatus === "running" && v.username) return { kind: "ok", text: "已连接" };
+  if (logged && v.username) return { kind: "off", text: "已断开" };
   if (v.username) return { kind: "warn", text: "连接中…" };
   return { kind: "off", text: "未连接" };
 }
 
 function StatusDot({ kind, badge = false }: { kind: DotKind; badge?: boolean }) {
-  const color = DOT_COLOR[kind];
-  const glow: React.CSSProperties =
-    kind === "ok" ? { boxShadow: `0 0 0 3px rgba(52,195,126,.16)` }
-      : kind === "warn" ? { boxShadow: `0 0 0 3px rgba(240,180,41,.16)` }
-        : kind === "err" ? { boxShadow: `0 0 0 3px rgba(242,90,90,.18)` }
-          : {};
-  return <span className={badge ? "dsm-entry__badge" : undefined} style={{ width: 6, height: 6, borderRadius: "50%", background: color, flex: "none", ...glow }} />;
+  return <span className={"dsm-dot dsm-dot--" + kind + (badge ? " dsm-entry__badge" : "")} />;
 }
 
-/* ============================ 面板 ============================ */
+/* ============================ 面板（v4） ============================ */
+const APPEARANCE_KEY = "dshmobile-panel-appearance";
+type Appearance = "system" | "light" | "dark";
+
+function readAppearance(): Appearance {
+  try {
+    const s = localStorage.getItem(APPEARANCE_KEY);
+    if (s === "light" || s === "dark" || s === "system") return s;
+  } catch { /* 忽略 */ }
+  return "system";
+}
+
 function DshmobileCard(props: any) {
-  const wide = props.layout === "wide"; // 横版（宽窗口）还是竖排（窄窗口）
+  const wide = props.layout === "wide";
   const snap: CardSnapshot | null = props.useDshmobileCard((s: CardSnapshot) => s);
   const value: any = snap?.value ?? {};
+  const actions: Record<string, any> = snap?.actions ?? {};
+
   const [form, setForm] = React.useState<Record<string, string> | null>(null);
   const [left, setLeft] = React.useState(-1);
-  const [e2eeLeft, setE2eeLeft] = React.useState(-1);
   const [localError, setLocalError] = React.useState("");
-  const [copied, setCopied] = React.useState("");
-  // 「用户点过连接」：仅用于让「断开」按钮在点击后立刻出现（真实状态以宿主 bridgeStatus 为准）
+  const [copied, setCopied] = React.useState(false);
+  const [appearance, setAppearance] = React.useState<Appearance>(readAppearance);
+  const [dialog, setDialog] = React.useState<null | "logout" | "clear">(null);
+  const [editingRelay, setEditingRelay] = React.useState(false);
   const [connectAsked, setConnectAsked] = React.useState(false);
-  const qr1Ref = React.useRef<HTMLCanvasElement | null>(null);
-  const qr2Ref = React.useRef<HTMLCanvasElement | null>(null);
+  const qrRef = React.useRef<HTMLCanvasElement | null>(null);
   ensureStyle();
 
-  // 表单与宿主值同步（仅初始化一次，避免覆盖用户输入）。
-  // 密码**不回填明文**：留空即"不修改"（保存时跳过该字段，见 save()）。
+  // 表单与宿主值同步（仅初始化一次，避免覆盖用户输入）。密码**不回填明文**。
   React.useEffect(() => {
     if (value && form === null) {
       setForm({
@@ -510,520 +577,326 @@ function DshmobileCard(props: any) {
     }
   }, [value, form]);
 
-  const relay = ((form?.relayUrl || value.relayUrl || "").trim()).replace(/\/$/, "");
-  const code = value.pairingCode || "";
+  const relay = String((form?.relayUrl || value.relayUrl || "")).trim().replace(/\/$/, "");
+  const code = String(value.pairingCode || "");
   const mode = value.mode === "grant" ? "grant" : "pair";
 
-  // 二维码 1：登录（pair）/ 授权本机（grant）——拼装逻辑不变
-  const url1 = code
+  // 常驻二维码：方向由宿主决定（grant = 手机授权本机；pair = 让手机登录）
+  const url = code
     ? mode === "grant"
-      ? `${relay}/dshmobile/?mode=grant&code=${encodeURIComponent(code)}&pid=${encodeURIComponent(value.grantPairingId ?? "")}`
-      : `${relay}/dshmobile/?mode=pair&code=${encodeURIComponent(code)}`
-    : "";
-  // 二维码 2：加密配对（mode=e2ee）——拼装逻辑不变
-  const e2eeReady = Boolean(value.e2eeDeviceId && value.e2eePairingId);
-  const url2 = e2eeReady
-    ? `${relay}/dshmobile/?mode=e2ee&deviceId=${encodeURIComponent(value.e2eeDeviceId)}&pk=${encodeURIComponent(value.e2eePubKey ?? "")}&ps=${encodeURIComponent(value.e2eePairingSecret ?? "")}&pid=${encodeURIComponent(value.e2eePairingId)}&cv=${value.e2eeCryptoVersion ?? 1}`
+      ? relay + "/dshmobile/?mode=grant&code=" + encodeURIComponent(code) + "&pid=" + encodeURIComponent(value.grantPairingId ?? "")
+      : relay + "/dshmobile/?mode=pair&code=" + encodeURIComponent(code)
     : "";
 
-  // 两张码用同一套绘制参数（同尺寸 + 静区 ≥4 模块）
-  // ⚠ deps 必须带 wide：横版↔竖排切换时 React 会换掉 canvas 节点（新节点是默认 300×150 的空白画布），
-  //   只依赖 [url1, url2] 就会出现"拖窗口跨过 1000px 后二维码全白"（用户扫不了码）。
-  //   回归探针：node pw-check/panel-harness/qr-layout-probe.mjs
   React.useEffect(() => {
-    const plan = qrPlan([url1, url2]);
-    paintQr(qr1Ref.current, plan ? plan.qrs[0] : null, plan);
-    paintQr(qr2Ref.current, plan ? plan.qrs[1] : null, plan);
-  }, [url1, url2, wide]);
+    paintQr(qrRef.current, qrPlan(url));
+  }, [url, wide]);
 
-  // 配对码 / 加密配对倒计时
   React.useEffect(() => {
-    if (!value.pairingExpiresAt) return setLeft(-1) as any;
+    if (!value.pairingExpiresAt) { setLeft(-1); return; }
     const tick = () => setLeft(Math.max(0, Math.round((new Date(value.pairingExpiresAt as string).getTime() - Date.now()) / 1000)));
     tick();
     const t = setInterval(tick, 1000);
     return () => clearInterval(t);
   }, [value.pairingExpiresAt]);
-  React.useEffect(() => {
-    if (!value.e2eePairingExpiresAt) return setE2eeLeft(-1) as any;
-    const tick = () => setE2eeLeft(Math.max(0, Math.round((new Date(value.e2eePairingExpiresAt as string).getTime() - Date.now()) / 1000)));
-    tick();
-    const t = setInterval(tick, 1000);
-    return () => clearInterval(t);
-  }, [value.e2eePairingExpiresAt]);
 
-  // 编辑时以「已保存值 + 草稿」兜底：form 可能因初始化时序只含部分字段
+  React.useEffect(() => {
+    try { localStorage.setItem(APPEARANCE_KEY, appearance); } catch { /* 忽略 */ }
+  }, [appearance]);
+
+  React.useEffect(() => {
+    if (!dialog) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setDialog(null); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [dialog]);
+
+  // 编辑时以「已保存值 + 草稿」兜底
   const edit = (k: string, v: string) =>
     setForm((f) => ({
       relayUrl: (value as any)?.relayUrl ?? "",
       username: (value as any)?.username ?? "",
-      password: "", // 明文不回填；继续保持空 = 不修改
+      password: "",
       deviceLabel: (value as any)?.deviceLabel ?? "",
       ...(f ?? {}),
       [k]: v,
     }));
 
-  const actions = snap?.actions ?? {};
   const save = async () => {
     if (!form) return;
-    setLocalError("");
     const patch: Record<string, unknown> = {};
     for (const k of ["relayUrl", "username", "password", "deviceLabel"]) {
       const cur = (value as any)?.[k] ?? "";
       const next = form[k] ?? "";
-      if (k === "password" && next === "") continue; // 留空 = 不修改（宿主无"空=不改"语义，必须客户端兜住）
+      if (k === "password" && next === "") continue; // 留空 = 不修改
       if (next !== cur) patch[k] = next.trim();
     }
     if (Object.keys(patch).length > 0) {
       try { await actions.save(patch); } catch (e) { setLocalError(String(e)); }
     }
   };
-  /** 「保存并连接」= 先落盘表单差异，再**显式**通知宿主"用户点了连接"。
-   *  1.0.4 起宿主不再自动连接 ⇒ 这一下是唯一能让桥启动、连 relay 的动作（表单没改动时也要发）。 */
+
   const connect = async () => {
     await save();
     setLocalError("");
     setConnectAsked(true);
     try { await actions.connect(); } catch (e) { setLocalError(String(e)); }
   };
-  const register = async () => {
+  const disconnect = async () => {
     setLocalError("");
-    const u = ((form?.username ?? (value as any)?.username) ?? "").trim();
-    const p = (form?.password ?? "") as string;
-    if (u.length < 3) { setLocalError("账号至少 3 个字符（字母/数字/下划线/横线）"); return; }
-    if (p.length < 6) { setLocalError("密码至少 6 位"); return; }
-    await save();
-    try {
-      await actions.register({ username: u, password: p });
-    } catch (e) { setLocalError(String(e)); }
+    setConnectAsked(false);
+    try { await actions.disconnect(); } catch (e) { setLocalError(String(e)); }
   };
-  const genPairing = async () => {
+  const refresh = async () => {
     setLocalError("");
     try { await actions.refreshPairing(); } catch (e) { setLocalError(String(e)); }
   };
-  const logout = async () => {
+  const register = async () => {
+    const u = String(form?.username ?? value.username ?? "").trim();
+    const p = String(form?.password ?? "");
+    if (u.length < 3) { setLocalError("账号至少 3 个字符（字母 / 数字 / 下划线 / 横线）"); return; }
+    if (p.length < 6) { setLocalError("密码至少 6 位"); return; }
     setLocalError("");
-    try { await actions.logout(); } catch (e) { setLocalError(String(e)); }
+    await save();
+    try { await actions.register({ username: u, password: p }); } catch (e) { setLocalError(String(e)); }
   };
-  // 「清除本机凭据」：清掉这台机器上的**登录痕迹 + 设备身份**（含 E2EE 设备私钥、relay 设备 ID）。
-  // 与「退出登录」区别：退出登录只丢会话（设备身份保留，扫个码就能回来）；清凭据是"换一台新机器"的语义。
-  // 二次确认用原生 confirm —— 不往按钮里塞长文案（面板按 320px 窄栏排版，长标签会溢出边框）。
-  const clearCreds = async () => {
+  const setAuto = async (on: boolean) => {
     setLocalError("");
-    if (typeof window !== "undefined" && typeof window.confirm === "function") {
-      const okGo = window.confirm(
-        "清除本机凭据？\n\n" +
-        "· 删除这台电脑上保存的登录令牌、设备身份（设备私钥 / 设备 ID）与预填账号；\n" +
-        "· 不会在服务端注销账号；端到端加密配对会失效，需要重新扫码配对；\n" +
-        "· 之后需要重新登录（手机扫码授权，或填写账号密码）。",
-      );
-      if (!okGo) return;
-    }
-    try { await actions.clearCredentials(); } catch (e) { setLocalError(String(e)); }
+    try { await actions.save({ autoConnect: on }); } catch (e) { setLocalError(String(e)); }
   };
-  // 用户点过「保存并连接」后允许"断开"（只停桥，不删本机凭据）
-  const disconnect = async () => {
+  const setMulti = async (on: boolean) => {
     setLocalError("");
-    try { await actions.disconnect(); } catch (e) { setLocalError(String(e)); }
+    try { await actions.setMultiAgent(on); } catch (e) { setLocalError(String(e)); }
   };
-  const copy = (text: string, tag: string) => {
-    setCopied(tag);
-    window.setTimeout(() => setCopied(""), 1600);
-    try { void navigator.clipboard?.writeText(text); } catch { /* 忽略 */ }
+  const confirmDialog = async () => {
+    const kind = dialog;
+    setDialog(null);
+    if (!kind) return;
+    setLocalError("");
+    try {
+      if (kind === "logout") { await actions.logout(); setConnectAsked(false); }
+      else { await actions.clearCredentials(); setConnectAsked(false); }
+    } catch (e) { setLocalError(String(e)); }
+  };
+  const copyCode = () => {
+    if (!code) return;
+    setCopied(true);
+    window.setTimeout(() => setCopied(false), 1600);
+    try { void navigator.clipboard?.writeText(code); } catch { /* 忽略 */ }
   };
 
   const st = bridgeState(snap);
-  /* ④ 登录判据：宿主下发 loggedIn（会话在手 或 本次填了密码）时以它为准；
-     老宿主没有该字段 → 沿用旧判据（有账号即视为已登录）。 */
   const logged = value.loggedIn === true || (value.loggedIn === undefined && Boolean(value.username));
-  // 「断开」按钮的出现条件：桥在跑，或"用户刚点过连接"（点完立刻给一条退出路径，不用等下一次轮询）
-  const startedOrRunning = value.bridgeStatus === "running" || connectAsked;
-  const errText = localError || value.registerError || value.pairError || "";
-  const cnt1 = value.pairingExpiresAt ? (left > 0 ? `剩余 ${left}s` : "已过期") : "未生成";
-  const cnt2 = value.e2eePairingExpiresAt ? (e2eeLeft > 0 ? `剩余 ${e2eeLeft}s` : "已过期") : "";
+  const running = value.bridgeStatus === "running";
+  const autoOn = value.autoConnect !== false;
+  const multiOn = value.multiAgentEnabled !== false;
+  const errText = String(localError || value.registerError || value.pairError || "").trim();
+  const errLines = errText ? errText.split("\n") : [];
+  const canDisconnect = (running || connectAsked) && st.kind !== "err";
+  const canLogout = logged;
+  const hasTtl = Boolean(value.pairingExpiresAt);
+  const dead = hasTtl && left === 0;
+  const ttlText = !hasTtl ? "未生成" : (left > 0 ? "剩余 " + Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0") : "已过期");
+  const spacedCode = code ? (code.length === 6 ? code.slice(0, 3) + " " + code.slice(3) : code) : "------";
+  const primaryLabel = st.kind === "err" ? "重新登录" : !logged ? "登录并连接" : running ? "重新连接" : "连接";
+  const qrTitle = mode === "grant" ? "手机扫码授权" : "手机扫码登录";
+  const qrHint = mode === "grant"
+    ? "手机（已登录同一账号）扫码，即可授权这台电脑登录。"
+    : "手机扫这个码，直接登录同一账号（新手机或重装后最省事）。";
 
-  // ---------- 共用内容（横版三栏 / 竖排三块 都从这里取） ----------
-  const statusRows = (
-    <>
-      <div className="dsm-row">
-        <span className="dsm-k">桥</span>
-        <span className="dsm-v" style={{ display: "flex", alignItems: "center", gap: 7 }}>
-          <StatusDot kind={st.kind} />
-          {st.text}
-        </span>
-      </div>
-      <div className="dsm-row">
-        <span className="dsm-k">账号</span>
-        <span className="dsm-v">{value.username || "未登录"}</span>
-      </div>
-      {value.deviceLabel ? (
-        <div className="dsm-row">
-          <span className="dsm-k">设备</span>
-          <span className="dsm-v">{value.deviceLabel}</span>
+  return (
+    <div className={"dsm-shell" + (wide ? "" : " dsm-shell--narrow")} data-appearance={appearance}>
+      {/* ------------------------------ 头部 ------------------------------ */}
+      <div className="dsm-head">
+        <div className="dsm-brand">
+          <WhaleTile size={26} />
+          <span className="dsm-brand__name">DSH Mobile</span>
+          <span className="dsm-status"><StatusDot kind={st.kind} />{st.text}</span>
+          {logged && value.username ? <span className="dsm-account">{value.username}</span> : null}
         </div>
-      ) : null}
-      {value.relayUrl ? (
-        <div className="dsm-row">
-          <span className="dsm-k">relay</span>
-          <span className="dsm-v dsm-v--mono">{value.relayUrl}</span>
+        <div className="dsm-head__actions">
+          <a className="dsm-link" href="https://github.com/zdx8637-gitdog/dshmobile#readme" target="_blank" rel="noreferrer">帮助</a>
+          {props.onClose ? (
+            <button type="button" className="dsm-iconbtn" onClick={props.onClose} title="关闭" aria-label="关闭"><Icon name="close" /></button>
+          ) : null}
         </div>
-      ) : null}
-      {/* 通道指示：一眼看出面板现在走的是官方 rpc 还是本地 HTTP 兜底（排查"面板连不上"的第一问） */}
-      <div className="dsm-row">
-        <span className="dsm-k">通道</span>
-        <span className="dsm-v" title="面板 ↔ 宿主的数据通道：rpc = 官方 connection 同源通道；http = 本地 17653 兜底">
-          {channelText(snap?.channel)}
-        </span>
       </div>
-      {/* Superagent Harness：默认开启，面板可直接关闭/开启（写 ~/.dsh-mobile/multi-agent.json） */}
-      <div className="dsm-row">
-        <span className="dsm-k">Superagent</span>
-        <span className="dsm-v" style={{ display: "flex", alignItems: "center", gap: 8 }}>
-          {value.multiAgentEnabled ? "已开启" : "已关闭"}
-          <button
-            type="button"
-            className="dsm-btn dsm-btn--ghost"
-            style={{ padding: "2px 8px", fontSize: 11 }}
-            title="跨机 Agent 能力：一个对话指挥账号下多台电脑上的 Agent（agent_run / remote_jobs …）"
-            onClick={() => { void actions.setMultiAgent(!value.multiAgentEnabled); }}
-          >
-            {value.multiAgentEnabled ? "关闭" : "开启"}
-          </button>
-        </span>
-      </div>
-    </>
-  );
 
-  const loginRows = (
-    <>
-      <div className="dsm-row">
-        <span className="dsm-k">relay 地址</span>
-        <input className="dsm-input" value={form?.relayUrl ?? ""} placeholder="https://www.deepseek-claudex.cn"
-          onChange={(e) => edit("relayUrl", e.target.value)} />
-      </div>
-      <div className="dsm-row">
-        <span className="dsm-k">账号</span>
-        <input className="dsm-input" value={form?.username ?? ""} placeholder="至少 3 位"
-          onChange={(e) => edit("username", e.target.value)} />
-      </div>
-      <div className="dsm-row">
-        <span className="dsm-k">密码</span>
-        <input className="dsm-input" type="password" value={form?.password ?? ""} placeholder={logged ? "留空表示不修改" : "至少 6 位"}
-          onChange={(e) => edit("password", e.target.value)} />
-      </div>
-      <div className="dsm-row">
-        <span className="dsm-k">设备名</span>
-        <input className="dsm-input" value={form?.deviceLabel ?? ""} placeholder="手机端显示的名称"
-          onChange={(e) => edit("deviceLabel", e.target.value)} />
-      </div>
-    </>
-  );
+      {/* ------------------------------ 主体 ------------------------------ */}
+      <div className="dsm-body">
+        <div className="dsm-col dsm-col--form">
+          <p className="dsm-sect">连接</p>
 
-  // 登录区的说明 + 动作（两种布局共用；横版靠 .dsm-actions 压到卡片底部与其它栏对齐）
-  // ④ 1.0.5 起**默认自动连接**（对标微信/淘宝）：`autoConnect !== false` 就是自动登录路径。
-  //    ⚠ 只有宿主**显式**下发 false 才算"用户关掉了自动连接"；老宿主快照没有该字段
-  //      （1.0.3 及更早是自动连接）⇒ 也必须按"自动连接"显示，不能反过来说"不会自动连接"。
-  const autoConnectOff = value.autoConnect === false;
-  const connectHint = autoConnectOff
-    ? "自动连接已被显式关闭（autoConnect=false）：账号只用于预填，点「保存并连接」后才会启动桥并连接 relay。"
-    : "已开启自动连接：DSH 启动 / 重启后会自动登录并连桥；点这里可立即重连。";
-  const loginNote = (
-    <>
-      <p className="dsm-note" style={{ marginTop: 12 }}>
-        已有账号直接连接；没有账号点「注册新账号」自动创建（账号 ≥3 位、密码 ≥6 位）。
-      </p>
-      <p className="dsm-note" style={{ marginTop: 6 }}>{connectHint}</p>
-    </>
-  );
-  const loginButtons = (bottomAligned: boolean) => (
-    <div
-      className={bottomAligned ? "dsm-actions" : undefined}
-      style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", ...(bottomAligned ? {} : { marginTop: 12 }) }}
-    >
-      <button className="dsm-btn dsm-btn--brand" onClick={connect}>{autoConnectOff ? "保存并连接" : "重新连接"}</button>
-      {/* 退出登录：紧跟主按钮（验收要求"与「保存并连接」同一行"）。
-          ⚠ 320px 窄栏里一行只放得下「主按钮 + 退出登录 + 注册新账号」，
-            所以它必须排在注册/清凭据**之前**，否则会被挤到第二行。 */}
-      {logged ? (
-        <button className="dsm-btn dsm-btn--danger" onClick={logout}>退出登录</button>
-      ) : null}
-      <button className="dsm-btn dsm-btn--ghost" onClick={register}>注册新账号</button>
-      {/* 断开：只在"用户点过连接"或桥在跑时出现（不删本机凭据，可随时再连） */}
-      {startedOrRunning ? (
-        <button className="dsm-btn dsm-btn--ghost" onClick={disconnect}>断开</button>
-      ) : null}
-      {/* 「清除本机凭据」与「退出登录」相邻但**语义不同**（只清本机、不再主动连）；
-          用 marginLeft:auto 推到这一行右端，与"退出登录"（服务端登出语义）在视觉上分开。 */}
-      <button
-        className="dsm-btn dsm-btn--ghost"
-        title="只清除这台电脑上保存的登录令牌与预填账号（不在服务端退出登录，也不会再自动连接）"
-        style={{ marginLeft: "auto" }}
-        onClick={clearCreds}
-      >
-        清除本机凭据
-      </button>
-    </div>
-  );
-  const loginErr = errText ? <div className="dsm-err"><span>!</span><span>{errText}</span></div> : null;
-
-  // 竖版用：错误条 + 登录行 + 说明 + 按钮
-  const loginBody = (
-    <>
-      {loginErr}
-      {loginRows}
-      {loginNote}
-      {loginButtons(false)}
-    </>
-  );
-
-  // ① 登录 / 授权（未登录时也有：手机扫码授权本机登录）
-  const pairCard = (
-    <div className="dsm-qr-card">
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 10 }}>
-        <span style={{ fontSize: 12.5, fontWeight: 600, color: T.dim }}>① 登录 · 授权</span>
-        <span className="dsm-pill">{cnt1}</span>
-      </div>
-      <div style={{ marginTop: 2 }}>
-        <span className="dsm-tile">
-          <canvas ref={qr1Ref} />
-        </span>
-      </div>
-      <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 10 }}>
-        <span className="dsm-code">{value.pairingCode || "------"}</span>
-        <button className="dsm-btn dsm-btn--ghost dsm-btn--xs"
-          onClick={() => copy(String(value.pairingCode ?? ""), "code")} disabled={!value.pairingCode}>
-          {copied === "code" ? "已复制" : "复制"}
-        </button>
-      </div>
-      <p className="dsm-note" style={{ marginTop: 8 }}>
-        {mode === "grant"
-          ? "手机（已登录）扫码授权本机登录同一账号。"
-          : "手机扫码即可登录同一账号，无需输入密码。"}
-      </p>
-      {/* ③ 1.0.4：未点「保存并连接」前不会出码（也不连 relay）——明确说明，避免用户干等二维码 */}
-      {autoConnectOff && !code ? (
-        <p className="dsm-note" style={{ marginTop: 6 }}>尚未生成：点左侧「保存并连接」后才会出码并连接 relay。</p>
-      ) : null}
-      <button className="dsm-btn dsm-btn--ghost" style={{ marginTop: 10, width: "100%" }} onClick={genPairing}>
-        刷新二维码
-      </button>
-    </div>
-  );
-
-  // ② 加密配对：本机登录后才可用
-  // 状态行：让"是否已与手机配对"在面板上一眼可见（PC 侧唯一的可见入口）。
-  // 2026-09-23 拍板：**删掉「允许明文 / 要求加密」切换按钮** —— 明文只能"按次"（手机侧临时放行，桥重启即恢复），
-  // 任何地方都不再提供"永久关掉加密"的 UI 出口。桥/宿主的 require 能力与 /state 字段保留（additive，只读展示）。
-  const e2eeRequire = value.e2eeRequire !== false;   // 缺字段（老桥）→ 按"要求加密"显示
-  const e2eePinned = value.e2eePinned === true;
-  const e2eeStatusText = `${e2eePinned ? "已配对" : "未配对"} · ${e2eeRequire ? "要求加密" : "允许明文（策略被外部改写）"}`;
-  const e2eeStatusTitle = e2eePinned && value.e2eePeerKeyId
-    ? `已与本机配对的手机密钥 ${value.e2eePeerKeyId}…（${e2eeRequire ? "要求加密" : "允许明文"}）`
-    : (e2eeRequire
-      ? "这台电脑要求端到端加密：手机需扫码配对后才能连接；在外地够不到电脑时可在手机上按次使用明文"
-      : "这台电脑当前允许明文（策略文件被外部改写为 require=false）");
-  const e2eeStatusColor = !e2eeRequire ? T.warn : e2eePinned ? T.ok : T.caption;
-  // 状态点 + 文案，放在**二维码下方**（避免占掉二维码上方的高度 → 破坏"两码同顶边"对齐）
-  const e2eeChip = (
-    <span title={e2eeStatusTitle} style={{ display: "inline-flex", alignItems: "center", gap: 6, minWidth: 0, maxWidth: "100%" }}>
-      <span style={{ width: 6, height: 6, borderRadius: "50%", background: e2eeStatusColor, flex: "none" }} />
-      <span style={{ color: e2eeStatusColor, fontSize: 11.5, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{e2eeStatusText}</span>
-    </span>
-  );
-  const e2eeInlineRow = (
-    <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8, marginTop: 10, flexWrap: "wrap" }}>
-      {e2eeChip}
-    </div>
-  );
-  const e2eeCard = (
-    <div className="dsm-qr-card">
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 10 }}>
-        <span style={{ fontSize: 12.5, fontWeight: 600, color: T.dim }}>② 加密配对</span>
-        {cnt2 ? <span className="dsm-pill">{cnt2}</span> : null}
-      </div>
-      {e2eeReady ? (
-        <>
-          <div style={{ marginTop: 2 }}>
-            <span className="dsm-tile">
-              <canvas ref={qr2Ref} />
-            </span>
+          <div className="dsm-relay">
+            <Icon name="link" />
+            {editingRelay ? (
+              <input
+                className="dsm-input dsm-input-inline"
+                autoFocus
+                value={form?.relayUrl ?? ""}
+                placeholder="https://www.deepseek-claudex.cn"
+                onChange={(e) => edit("relayUrl", e.target.value)}
+                onBlur={() => setEditingRelay(false)}
+                onKeyDown={(e) => { if (e.key === "Enter") setEditingRelay(false); }}
+              />
+            ) : (
+              <>
+                <span className="dsm-relay__url">{relay || "未设置 relay 地址"}</span>
+                <button type="button" className="dsm-link" onClick={() => setEditingRelay(true)}>更改</button>
+              </>
+            )}
           </div>
-          {e2eeInlineRow}
-          <p className="dsm-note" style={{ marginTop: 10, marginBottom: 0 }}>
-            手机登录后扫此码，把本机与手机做成端到端加密绑定，设备列表会出现钥匙图标。
+
+          {errText ? (
+            <div className="dsm-alert">
+              <Icon name="warning" />
+              <div className="dsm-alert__body">
+                <p>{errLines[0]}</p>
+                {errLines.length > 1 ? <small>{errLines.slice(1).join("  ·  ")}</small> : null}
+              </div>
+              <button type="button" className="dsm-link" onClick={connect}>重试</button>
+            </div>
+          ) : null}
+
+          <div className="dsm-fields">
+            <label className="dsm-field">
+              <span>账号</span>
+              <input className="dsm-input" value={form?.username ?? ""} placeholder="至少 3 位"
+                onChange={(e) => edit("username", e.target.value)} autoComplete="off" />
+            </label>
+            <label className="dsm-field">
+              <span>密码</span>
+              <input className="dsm-input" type="password" value={form?.password ?? ""}
+                placeholder={logged ? "留空表示不修改" : "至少 6 位"}
+                onChange={(e) => edit("password", e.target.value)} autoComplete="off" />
+            </label>
+          </div>
+
+          <label className="dsm-field">
+            <span>设备名</span>
+            <input className="dsm-input" value={form?.deviceLabel ?? ""} placeholder="手机端显示的名称"
+              onChange={(e) => edit("deviceLabel", e.target.value)} autoComplete="off" />
+          </label>
+
+          <div className="dsm-opt">
+            <div className="dsm-opt__text">
+              <b>自动连接</b>
+              <span>DSH 启动或重启后自动登录并连桥</span>
+            </div>
+            <button type="button" role="switch" aria-checked={autoOn} aria-label="自动连接"
+              className="dsm-switch" onClick={() => { void setAuto(!autoOn); }}><i /></button>
+          </div>
+
+          <p className="dsm-hint">
+            {logged
+              ? (autoOn ? "改动保存后立即生效，不影响手机上已登录的状态。" : "自动连接已关闭：账号只做预填，点「连接」才会启动桥。")
+              : value.username
+                ? "登录已失效：重新输入密码，或用手机扫码重新授权。"
+                : (
+                  <>
+                    账号 ≥3 位、密码 ≥6 位。没有账号？
+                    <button type="button" className="dsm-hint-link" onClick={() => { void register(); }}>自动创建</button>
+                  </>
+                )}
           </p>
-        </>
-      ) : (
-        <>
-          <p className="dsm-note" style={{ margin: 0 }}>加密配对 · 本机登录后可用</p>
-          {e2eeInlineRow}
-        </>
-      )}
-    </div>
-  );
 
-  // 横版顶部细状态栏
-  const bar = (
-    <div className="dsm-bar">
-      <WhaleTile size={18} />
-      <span className="dsm-bar__title">DSH Mobile</span>
-      <span className="dsm-bar__state"><StatusDot kind={st.kind} />{st.text}</span>
-      <span className="dsm-bar__sep" />
-      <span className="dsm-bar__item">账号 {value.username || "未登录"}</span>
-      {value.deviceLabel ? <span className="dsm-bar__item">设备 {value.deviceLabel}</span> : null}
-      {/* relay 地址不放状态栏（登录栏输入框里可读），避免挤掉账号/设备的显示 */}
-      {/*
-        ★ 2026-09-29：版本号改成**永远显示**。
-        起因：用户要拿"版本号对不对"当**安装是否成功**的判据，但这里原来是
-        `value.bridgeVersion ? … : ""` —— 取不到版本时**整段不渲染**，于是"没显示"既可能是
-        "版本为空"也可能是"没装上"，两种完全不同的情况长得一模一样，没法排查。
-        现在取不到就写「版本未知」：**空白 = 没装上；「版本未知」= 装上了但读不到版本** ✓
-        版本来自宿主 `readPackageVersion()`（读插件自己的 package.json）→ `/state.bridgeVersion`，
-        所以**显示的一定是真实落盘的那一份**，不会骗人。
-      */}
-      <span className="dsm-bar__ver">{value.bridgeVersion ? `v${value.bridgeVersion}` : "版本未知"}</span>
-      {/* 通道指示（横版）：官方 rpc / 本地 http 兜底，一眼可辨 */}
-      <span className="dsm-bar__item" title="面板 ↔ 宿主的数据通道：rpc = 官方 connection 同源通道；http = 本地 17653 兜底">
-        通道 {channelText(snap?.channel)}
-      </span>
-      {/* Superagent：默认开启，一键关闭/开启（横版也要有，窄版在 statusRows 里） */}
-      <button
-        type="button"
-        className="dsm-bar__item"
-        style={{ border: 0, background: "transparent", color: "inherit", cursor: "pointer", padding: 0, font: "inherit" }}
-        title="Superagent Harness：一个对话指挥账号下多台电脑上的 Agent（点击切换开关）"
-        onClick={() => { void actions.setMultiAgent(!value.multiAgentEnabled); }}
-      >
-        Superagent {value.multiAgentEnabled ? "开" : "关"}
-      </button>
-      <a className="dsm-bar__link" style={{ textDecoration: "none" }} href="https://github.com/zdx8637-gitdog/dshmobile#readme" target="_blank" rel="noreferrer">帮助文档</a>
-      {props.onClose ? (
-        <button type="button" className="dsm-bar__close" onClick={props.onClose} title="关闭">✕</button>
-      ) : null}
-    </div>
-  );
+          <div className="dsm-actions">
+            <button type="button" className="dsm-btn dsm-btn--primary" onClick={() => { void connect(); }}>{primaryLabel}</button>
+            <button type="button" className="dsm-btn" disabled={!canDisconnect}
+              title={canDisconnect ? "只停桥，登录凭据保留，随时可再连" : "未连接，无需断开"}
+              onClick={() => { void disconnect(); }}>断开</button>
+          </div>
+        </div>
 
-  // 横版：细状态栏 + 三栏（登录 / 配对二维码 / E2EE 二维码）
-  // 对齐规则：三栏等宽等高；每栏 = 栏标题(带倒计时/状态) → 卡片(同构) → 底部动作(同一基线)；二维码居中。
-  if (wide) {
-    const pairMeta = value.pairingCode ? (left > 0 ? `剩余 ${left}s` : "已过期") : "未生成";
-    const e2eeMeta = e2eeReady ? (e2eeLeft > 0 ? `剩余 ${e2eeLeft}s` : "已过期") : "登录后可用";
-    return (
-      <div>
-        {bar}
-        <div className="dsm-cols">
-          {/* 栏 1：登录 */}
-          <section className="dsm-col">
-            <div className="dsm-h">
-              <span>登录</span>
-              <span className="dsm-h__meta">{value.enabled === false ? "已停用" : logged ? "已登录" : "未登录"}</span>
+        {/* ------------------------------ 二维码 ------------------------------ */}
+        <div className="dsm-col dsm-col--qr">
+          <div className="dsm-qr-card">
+            <div className="dsm-qr-head">
+              <b>{qrTitle}</b>
+              <span className="dsm-ttl">{ttlText}</span>
             </div>
-            <div className="dsm-qr-card dsm-colcard">
-              {loginErr}
-              {loginRows}
-              {loginNote}
-              {loginButtons(true)}
-            </div>
-          </section>
-
-          {/* 栏 2：配对二维码（未登录也有：手机扫码授权本机登录） */}
-          <section className="dsm-col">
-            <div className="dsm-h">
-              <span>配对二维码</span>
-              <span className="dsm-h__meta">{value.mode === "grant" ? "授权本机登录" : "登录同一账号"} · {pairMeta}</span>
-            </div>
-            <div className="dsm-qr-card dsm-colcard">
-              <div className="dsm-tilewrap">
-                <span className="dsm-tile">
-                  <canvas ref={qr1Ref} />
-                </span>
+            <div className="dsm-qr-wrap">
+              <div className={"dsm-qr-tile" + (dead ? " dsm-qr-tile--dead" : "")}>
+                <canvas ref={qrRef} />
+                {dead ? (
+                  <div className="dsm-qr-dead"><b>二维码已过期</b><span>重新获取一张</span></div>
+                ) : null}
               </div>
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8, marginTop: 12 }}>
-                <span className="dsm-code">{value.pairingCode || "------"}</span>
-                <button className="dsm-btn dsm-btn--ghost dsm-btn--xs"
-                  onClick={() => copy(String(value.pairingCode ?? ""), "code")} disabled={!value.pairingCode}>
-                  {copied === "code" ? "已复制" : "复制"}
-                </button>
+              <div className={"dsm-code" + (dead ? " dsm-code--dead" : "")}>
+                <b>{dead ? "— — —" : spacedCode}</b>
+                {!dead && code ? (
+                  <button type="button" className="dsm-iconbtn dsm-iconbtn--sm" onClick={copyCode}
+                    title="复制二维码内容" aria-label="复制二维码内容">
+                    <Icon name={copied ? "check" : "copy"} />
+                  </button>
+                ) : null}
               </div>
-              <p className="dsm-note" style={{ marginTop: 10, textAlign: "center" }}>
-                {mode === "grant"
-                  ? "手机（已登录）扫码授权本机登录同一账号。"
-                  : "手机扫码即可登录同一账号，无需输入密码。"}
-              </p>
-              {/* ③ 1.0.4（横版同样要说清）：未点「保存并连接」前不会出码、也不连 relay */}
-              {autoConnectOff && !code ? (
-                <p className="dsm-note" style={{ marginTop: 6, textAlign: "center" }}>
-                  尚未生成：点左侧「保存并连接」后才会出码并连接 relay。
-                </p>
-              ) : null}
-              <button className="dsm-btn dsm-btn--ghost dsm-actions" style={{ width: "100%" }} onClick={genPairing}>
-                刷新二维码
+              <p className="dsm-hint dsm-hint--center">{qrHint}</p>
+            </div>
+            <button type="button" className="dsm-btn dsm-btn--block" onClick={() => { void refresh(); }}>
+              <Icon name="refresh" size={14} />{dead ? "重新获取二维码" : "刷新二维码"}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* ------------------------------ 偏好条 ------------------------------ */}
+      <div className="dsm-prefs">
+        <span className="dsm-prefs__label">外观</span>
+        <div className="dsm-cubes" role="group" aria-label="外观">
+          {(["light", "dark", "system"] as const).map((k) => (
+            <button key={k} type="button" className="dsm-cube" aria-pressed={appearance === k}
+              onClick={() => setAppearance(k)}>
+              <Icon name={k === "light" ? "sun" : k === "dark" ? "moon" : "monitor"} />
+              {k === "light" ? "浅色" : k === "dark" ? "深色" : "跟随系统"}
+            </button>
+          ))}
+        </div>
+        <div className="dsm-prefs__right">
+          <span className="dsm-prefs__label">Superagent</span>
+          <button type="button" role="switch" aria-checked={multiOn} className="dsm-switch"
+            aria-label="Superagent" title="跨机 Agent：一个对话指挥账号下多台电脑上的 Agent"
+            onClick={() => { void setMulti(!multiOn); }}><i /></button>
+        </div>
+      </div>
+
+      {/* ------------------------------ 页脚 ------------------------------ */}
+      <div className="dsm-foot">
+        <span className="dsm-meta">
+          <span className="dsm-mono">{value.bridgeVersion ? "v" + value.bridgeVersion : "版本未知"}</span>
+          <i />
+          <span>通道 {channelText(snap?.channel)}</span>
+        </span>
+        <span className="dsm-foot-actions">
+          <button type="button" className="dsm-link" disabled={!canLogout}
+            title={canLogout ? "删掉本机登录令牌（设备身份保留，下次扫码还是这一台）" : "登录后才能退出"}
+            onClick={() => setDialog("logout")}>退出登录</button>
+          <button type="button" className="dsm-link dsm-link--danger"
+            onClick={() => setDialog("clear")}>清除本机凭据</button>
+        </span>
+      </div>
+
+      {/* ------------------------------ 确认框 ------------------------------ */}
+      {dialog ? (
+        <div className="dsm-dialog" role="presentation"
+          onMouseDown={(e) => { if (e.target === e.currentTarget) setDialog(null); }}>
+          <div className="dsm-dialog__card" role="dialog" aria-modal="true">
+            <h3>{dialog === "logout" ? "退出登录？" : "清除本机凭据？"}</h3>
+            <p>
+              {dialog === "logout"
+                ? "会删掉这台电脑上保存的登录令牌，之后要重新输入密码、或用手机扫码才能再连。设备身份保留 —— 手机上「设备」里还是这一台。"
+                : "会删掉这台电脑上的登录令牌与设备身份 —— 相当于「换一台新机器」，之后要重新登录、或用手机扫码。手机上的登录不受影响。"}
+            </p>
+            <div className="dsm-dialog__actions">
+              <button type="button" className="dsm-btn" onClick={() => setDialog(null)}>取消</button>
+              <button type="button" className={"dsm-btn " + (dialog === "clear" ? "dsm-btn--danger" : "dsm-btn--primary")}
+                onClick={() => { void confirmDialog(); }}>
+                {dialog === "clear" ? "清除" : "退出登录"}
               </button>
             </div>
-          </section>
-
-          {/* 栏 3：E2EE 二维码（本机登录后才可用） */}
-          <section className="dsm-col">
-            <div className="dsm-h">
-              <span>E2EE 二维码</span>
-              <span className="dsm-h__meta">{e2eeReady ? `端到端加密 · ${e2eeMeta}` : "登录后可用"}</span>
-            </div>
-            <div className="dsm-qr-card dsm-colcard">
-              {e2eeReady ? (
-                <>
-                  <div className="dsm-tilewrap">
-                    <span className="dsm-tile">
-                      <canvas ref={qr2Ref} />
-                    </span>
-                  </div>
-                  {e2eeInlineRow}
-                  <p className="dsm-note" style={{ marginTop: 12, textAlign: "center" }}>
-                    手机登录后扫此码，把本机与手机做成端到端加密绑定。
-                  </p>
-                  <p className="dsm-note dsm-actions" style={{ textAlign: "center", color: T.muted, marginBottom: 0 }}>
-                    配对成功后，设备列表会出现钥匙图标。
-                  </p>
-                </>
-              ) : (
-                <p className="dsm-note" style={{ margin: "auto 0", textAlign: "center" }}>
-                  加密配对 · 本机登录后可用
-                </p>
-              )}
-            </div>
-          </section>
+          </div>
         </div>
-      </div>
-    );
-  }
-
-  // 窄窗口：竖排三块（状态 / 登录 / 二维码）
-  return (
-    <div>
-      <div className="dsm-sec">
-        <div className="dsm-h">
-          <span>状态</span>
-          <span className="dsm-h__meta">{value.bridgeVersion ? `bridge v${value.bridgeVersion}` : "bridge 版本未知"}</span>
-        </div>
-        {statusRows}
-        <div style={{ marginTop: 12 }}>
-          <a className="dsm-btn dsm-btn--ghost dsm-btn--xs" style={{ textDecoration: "none" }} href="https://github.com/zdx8637-gitdog/dshmobile#readme" target="_blank" rel="noreferrer">帮助文档</a>
-        </div>
-      </div>
-      <div className="dsm-sec">
-        <div className="dsm-h">
-          <span>登录</span>
-          <span className="dsm-h__meta">{value.enabled === false ? "已停用" : ""}</span>
-        </div>
-        {loginBody}
-      </div>
-      <div className="dsm-sec">
-        <div className="dsm-h">
-          <span>二维码</span>
-          <span className="dsm-h__meta">{value.mode === "grant" ? "未登录 · 授权码" : "已登录 · 登录码"}</span>
-        </div>
-        {pairCard}
-        {e2eeCard}
-      </div>
+      ) : null}
     </div>
   );
 }
