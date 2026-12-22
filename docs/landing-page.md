@@ -168,4 +168,14 @@ ALL PASS
 - 去掉已不成立的「支持端到端加密 / 手机端不留缓存」说法；补 `agent_run images`、`agent_steer`、DSH 0.3.0 适配。
 - 面板案例改为 `.case--shot` 单列满宽；其余页面结构不变。
 - 已部署线上并镜像回 `dshmobile-landing/site/`：preview 22 项、download-flow 12 项、pair-inline 6 组、verify-qr 全过。
+---
+
+## 7. 2026-12-22 注册已关闭 → 扫码联系管理员
+
+- 服务器注册状态：`/auth/registration-status` → `{open:false, limit:53, remaining:0}`（自助注册关闭）。
+- `#register` 段的自助注册表单与 JS 已删除（页面不再请求 `/auth/registration-status` / `/auth/register`）。
+- 改为「注册已关闭，联系管理员获取账号」+ 二维码（`shots/wechat-contact.png`，**只保留二维码**，无姓名/头像/地区/说明文字；从用户提供的原图裁出并处理过）。
+- 导航/三步上手/FAQ/底部 CTA 中「注册」文案一并改成「获取账号」。
+- 已部署线上 + 镜像；preview 22 项、download-flow 12 项、pair-inline 6 组、verify-qr 全过。
+
 

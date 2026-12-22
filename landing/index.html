@@ -241,7 +241,7 @@
     .linkbox { text-align: left; }
   }
 
-  /* ---------- 注册 ---------- */
+  /* ---------- 获取账号（注册已关闭） ---------- */
   .reg-wrap { display: grid; grid-template-columns: 1fr 1fr; gap: 56px; align-items: start; }
   .reg-points { list-style: none; margin-top: 22px; font-size: 14px; color: var(--muted); }
   .reg-points li { display: flex; gap: 10px; padding: 6px 0; }
@@ -271,6 +271,11 @@
   .success h3 { font-size: 19px; font-weight: 500; margin-bottom: 10px; }
   .success p { font-size: 13.5px; color: var(--muted); margin-bottom: 20px; }
   .preview-note { display: none; font-size: 12px; color: #f0b429; border: 1px dashed rgba(240,180,41,.45); border-radius: 10px; padding: 9px 12px; margin-bottom: 16px; }
+  .contact { padding: 26px 28px 28px; text-align: center; }
+  .contact-qr { width: 100%; max-width: 260px; aspect-ratio: 1; margin: 0 auto; border-radius: 12px; overflow: hidden; background: #fff; }
+  .contact-qr img { width: 100%; height: 100%; object-fit: cover; object-position: center; display: block; }
+  .contact h3 { margin-top: 18px; font-size: 19px; font-weight: 500; }
+  .contact p { margin-top: 8px; font-size: 13.5px; color: var(--muted); }
   @media (max-width: 900px) { .reg-wrap { grid-template-columns: 1fr; gap: 30px; } }
 
   /* ---------- FAQ ---------- */
@@ -316,7 +321,7 @@
   </div>
   <div class="nav-right">
     <a class="btn btn-ghost btn-sm" id="ghLink" target="_blank" rel="noopener">GitHub</a>
-    <a class="btn btn-primary btn-sm" href="#register">立即注册</a>
+    <a class="btn btn-primary btn-sm" href="#register">获取账号</a>
   </div>
 </nav>
 
@@ -541,51 +546,31 @@
         </div>
         <div class="card step reveal">
           <div class="step-head"><span class="num">3</span><h3>扫码连上</h3></div>
-          <p>用本页注册的账号登录 App，扫一下电脑端 DSH 左侧栏底部的二维码，搞定。</p>
+          <p>用管理员分配的账号登录 App，扫一下电脑端 DSH 左侧栏底部的二维码，搞定。</p>
         </div>
       </div>
     </div>
   </section>
 
-  <!-- ⑦ 注册（无登录） -->
+  <!-- ⑦ 获取账号：注册已关闭，扫码联系管理员 -->
   <section class="sec" id="register">
     <div class="wrap reg-wrap">
       <div class="reveal">
-        <span class="chip">Register</span>
-        <h2>注册账号</h2>
-        <p class="sec-sub" style="text-align:left">本页面只提供注册，不设找回密码功能——注册完直接去 App 里登录就行，密码记牢别弄丢了。</p>
+        <span class="chip">Account · 已关闭自助注册</span>
+        <h2>注册已关闭，<br /><span class="hl">联系管理员获取账号</span></h2>
+        <p class="sec-sub" style="text-align:left">为控制服务器流量，本站不再开放自助注册。需要账号请扫码联系管理员，由管理员统一分配；已有账号可直接去 App 登录。</p>
         <ul class="reg-points">
+          <li>扫码添加管理员，备注「DSH Mobile 申请」</li>
+          <li>管理员确认后分配账号与初始密码</li>
           <li>账号在手机 App 与电脑插件之间共用</li>
-          <li>服务器只做认证与转发，不保存会话内容</li>
-          <li>名额有限：满员即止（<span id="slotInline">—</span>）</li>
         </ul>
-        <div class="slots" id="slots"><span>注册名额</span><span class="n" id="slotText">查询中…</span></div>
+        <div class="slots full"><span>注册状态</span><span class="n">已关闭</span></div>
       </div>
 
-      <div>
-        <form class="card reg" id="regForm" novalidate>
-          <div class="field" id="fUser">
-            <label for="username">用户名</label>
-            <input id="username" name="username" type="text" autocomplete="username" placeholder="3-50 位字母 / 数字 / _ -" maxlength="50" />
-            <div class="err">用户名需为 3-50 位字母、数字、下划线或连字符</div>
-          </div>
-          <div class="field" id="fPass">
-            <label for="password">密码</label>
-            <input id="password" name="password" type="password" autocomplete="new-password" placeholder="至少 6 位" maxlength="128" />
-            <div class="err">密码至少需要 6 位</div>
-          </div>
-          <button class="btn btn-blue" style="width:100%" id="regBtn" type="submit">注 册</button>
-          <div class="msg" id="regMsg"></div>
-          <p class="form-note">注册即表示同意服务条款。账号仅用于 App 登录与设备管理；服务器不存储你的会话内容。</p>
-        </form>
-
-        <div class="card success" id="regSuccess">
-          <div class="big">✓</div>
-          <h3>注册成功</h3>
-          <p id="successText">账号已创建。下一步：扫描下方二维码下载 DSH Mobile，在 App 内用该账号登录，再扫电脑插件面板的二维码完成配对。</p>
-          <div class="preview-note" id="previewNote">本地预览模式：本次仅演示，未真正创建账号。</div>
-          <a class="btn btn-blue" href="#download">去下载 App →</a>
-        </div>
+      <div class="card contact reveal">
+        <div class="contact-qr"><img src="shots/wechat-contact.png" alt="扫码联系管理员获取账号" width="958" height="1415" loading="lazy" /></div>
+        <h3>扫码联系管理员</h3>
+        <p>添加时请备注「DSH Mobile 申请」，说明用途即可。</p>
       </div>
     </div>
   </section>
@@ -608,7 +593,7 @@
         </details>
         <details>
           <summary>忘记密码怎么办？</summary>
-          <p>本页只提供注册，没有找回密码功能。密码请自己记牢；想换账号的话，在 App 里退出后重新注册（名额有限）。</p>
+          <p>注册已关闭，本页不再提供注册，也不能找回密码。需要账号请到「获取账号」区扫码联系管理员；已有账号请记牢密码。</p>
         </details>
         <details>
           <summary>支持哪些手机？</summary>
@@ -634,7 +619,7 @@
       <div class="cta-btns">
         <a class="btn btn-primary btn-lg" href="#download">下载 Android 客户端</a>
         <button class="btn btn-ghost btn-lg" data-copy="cmdFooter" type="button">复制插件包名</button>
-        <a class="btn btn-ghost btn-lg" href="#register">注册账号</a>
+        <a class="btn btn-ghost btn-lg" href="#register">获取账号</a>
       </div>
     </div>
   </section>
@@ -663,10 +648,6 @@
   var NPM_CMD = "@zdx8637/dshmobile-bridge@1.2.3";
   var GITHUB = "https://github.com/zdx8637-gitdog/dshmobile";
   var params = new URLSearchParams(location.search);
-
-  // 预览模式：file:// 或 localhost 打开时注册走本地模拟，不碰生产数据
-  var IS_PREVIEW = location.protocol === "file:" ||
-    location.hostname === "localhost" || location.hostname === "127.0.0.1";
 
   /* ===== 二维码编码目标 = 本页下载区（不是 APK 直链）=====
      微信内置浏览器会拦截 .apk 直链（"该网页可能存在文件下载内容"），网页本身不拦；
@@ -893,140 +874,10 @@
     Array.prototype.forEach.call(els, function (el) { el.classList.add("in"); });
   }
 
-  /* ===== 注册表单元素 ===== */
-  var slots = document.getElementById("slots");
-  var slotText = document.getElementById("slotText");
-  var slotInline = document.getElementById("slotInline");
-  var form = document.getElementById("regForm");
-  var fUser = document.getElementById("fUser"), fPass = document.getElementById("fPass");
-  var userEl = document.getElementById("username"), passEl = document.getElementById("password");
-  var btn = document.getElementById("regBtn"), msg = document.getElementById("regMsg");
-  var success = document.getElementById("regSuccess");
-  var regOpen = true;
-
-  function showMsg(kind, text) {
-    msg.className = "msg show " + kind;
-    msg.innerHTML = text;
-  }
-
-  function paintSlots(open, remaining, limit) {
-    regOpen = open;
-    if (open) {
-      slots.classList.remove("full");
-      slotText.textContent = "剩余 " + remaining + " / " + limit;
-      slotInline.textContent = "剩余 " + remaining + " 个";
-    } else {
-      slots.classList.add("full");
-      slotText.textContent = "已满（" + limit + " / " + limit + "）";
-      slotInline.textContent = "名额已满";
-      btn.disabled = true;
-      btn.textContent = "注册已关闭";
-      showMsg("err", "注册名额已满（上限 " + limit + " 个账号）。请直接下载 App，用已有账号登录。");
-    }
-  }
-
-  /* ===== 名额状态 ===== */
-  if (!IS_PREVIEW) {
-    fetch(location.origin + "/auth/registration-status", { headers: { Accept: "application/json" } })
-      .then(function (r) { return r.json(); })
-      .then(function (d) {
-        if (d && d.ok && d.data) paintSlots(d.data.open, d.data.remaining, d.data.limit);
-        else { slotText.textContent = "—"; slotInline.textContent = "名额有限"; }
-      })
-      .catch(function () { slotText.textContent = "—"; slotInline.textContent = "名额有限"; });
-  } else {
-    paintSlots(true, 12, 20);
-  }
-
   /* ===== 下载区二维码（等版本号就绪，确保二维码内容是最新 APK 的绝对 URL） ===== */
   versionReady.then(function () { makeQR("qrDl"); });
 
-  /* ===== 注册逻辑 ===== */
-  function validate() {
-    var okUser = /^[a-zA-Z0-9_-]{3,50}$/.test(userEl.value);
-    var okPass = passEl.value.length >= 6;
-    fUser.classList.toggle("invalid", !okUser);
-    fPass.classList.toggle("invalid", !okPass);
-    return okUser && okPass;
-  }
-  userEl.addEventListener("input", function () { fUser.classList.remove("invalid"); });
-  passEl.addEventListener("input", function () { fPass.classList.remove("invalid"); });
-
-  function showSuccess(username) {
-    form.style.display = "none";
-    success.classList.add("show");
-    document.getElementById("successText").innerHTML =
-      "账号 <b>" + username + "</b> 已创建。下一步：扫描下方二维码下载 DSH Mobile，在 App 内用该账号登录，再扫电脑插件面板的二维码完成配对。";
-    var box = document.getElementById("qrDlBox");
-    box.style.transition = "box-shadow .4s";
-    box.style.boxShadow = "0 0 0 3px rgba(77,107,254,.8)";
-    setTimeout(function () { box.style.boxShadow = "none"; }, 2200);
-  }
-
-  form.addEventListener("submit", function (ev) {
-    ev.preventDefault();
-    if (!regOpen) return;
-    if (!validate()) return;
-    var username = userEl.value.trim();
-    btn.disabled = true; btn.textContent = "注册中…";
-
-    if (IS_PREVIEW) {
-      setTimeout(function () {
-        btn.disabled = false; btn.textContent = "注 册";
-        document.getElementById("previewNote").style.display = "block";
-        showSuccess(username);
-      }, 600);
-      return;
-    }
-
-    fetch(location.origin + "/auth/register", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ username: username, password: passEl.value })
-    }).then(function (r) {
-      return r.json().then(function (d) { return { status: r.status, body: d }; });
-    }).then(function (res) {
-      var code = res.body && res.body.error ? res.body.error.code : "";
-
-      if (res.status === 201) {
-        showSuccess(username);
-        fetch(location.origin + "/auth/registration-status")
-          .then(function (r) { return r.json(); })
-          .then(function (d) { if (d && d.ok && d.data) paintSlots(d.data.open, d.data.remaining, d.data.limit); })
-          .catch(function () {});
-        return;
-      }
-      btn.disabled = false; btn.textContent = "注 册";
-
-      if (res.status === 409) {
-        showMsg("err", "<b>该账号已经注册。</b>本页不提供登录，请直接下载 App 并在此登录；或换一个用户名重新注册。");
-        return;
-      }
-      if (res.status === 403 && code === "REGISTRATION_FULL") {
-        paintSlots(false, 0, 20);
-        return;
-      }
-      if (res.status === 400) {
-        // relay 的 400 文案来自 zod（英文），这里统一给中文规则提示
-        showMsg("err", "格式不正确：用户名需为 3-50 位字母、数字、下划线或连字符，密码至少 6 位。");
-        return;
-      }
-      if (res.status === 429) {
-        showMsg("err", "操作太频繁，请稍后再试。");
-        return;
-      }
-      showMsg("err", "注册失败（" + res.status + "），请稍后再试。");
-    }).catch(function () {
-      btn.disabled = false; btn.textContent = "注 册";
-      showMsg("err", "网络错误，无法连接服务器，请稍后再试。");
-    });
-  });
-
-  /* ===== 预览态钩子（仅本地）：index.html?state=registered 直接看成功态 ===== */
-  if (IS_PREVIEW && params.get("state") === "registered") {
-    document.getElementById("previewNote").style.display = "block";
-    showSuccess("demo_user");
-  }
+  /* 注册已关闭：原注册表单已移除，页面不再调用 /auth/registration-status 或 /auth/register。 */
 })();
 </script>
 <script>
