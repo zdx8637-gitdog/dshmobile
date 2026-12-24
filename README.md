@@ -1,134 +1,84 @@
 # dshmobile — Remote Mobile Client for DeepSeek Harness
 
-[中文文档](./README.zh.md)
+[中文文档](./README.zh.md) · **[Official website](https://www.deepseek-claudex.cn/dshmobile/)** · [Download Android App](https://www.deepseek-claudex.cn/dshmobile/#download) · [Get an account](https://www.deepseek-claudex.cn/dshmobile/#register)
 
 <p align="center"><img src="docs/images/banner.png" width="760" alt="dshmobile banner"/></p>
 
-**Zero-friction**: install the plugin once → scan a QR code → keep working from your phone.
-A true Remote Client for DSH — no Tailscale, tunnels, port forwarding, NAT, or networking knowledge
-required, no DSH modifications, cross-platform.
+**Zero-friction**: install the DSH plugin once, scan a QR code with your phone, and you are connected. No public IP, port forwarding, tunnels, or DSH modifications required.
 
-Control your local DeepSeek Harness (DSH) from your phone: scan to pair → device → session tree →
-chat, approvals, question answering, model switching, file browsing.
+Use your local DeepSeek Harness (DSH) from your phone: devices → session tree → chat, tool calls, approvals, questions, model switching and files.
 
-## Architecture
+> **Official website: <https://www.deepseek-claudex.cn/dshmobile/>** — download the Android client, see screenshots and read the FAQ.
 
-```
-┌──────────────┐   WSS    ┌───────────────────┐   WSS    ┌───────────────────────────┐
-│ Android App  │ ───────▶ │  Cloud Relay       │ ◀─────── │ PC Bridge (DSH plugin)     │
-│ (signed APK) │          │ (hosted service)   │          │ (open source)              │
-└──────────────┘          └───────────────────┘          └────────────┬──────────────┘
-                                                                       │ 127.0.0.1:3080
-                                                             ┌─────────▼──────────┐
-                                                             │ DeepSeek Harness   │
-                                                             └────────────────────┘
-```
+**Current versions**: plugin **1.2.3** · Android App **1.0.11** (Android 8.0+) · DSH **0.3.0** supported (verified on 0.3.0-rc.4).
 
-Business content (prompts / replies / sessions / files) is protected by **E2EE end-to-end
-encryption**: the relay only sees routing metadata — it can neither read nor tamper with your
-session content. The connection layer self-heals: after a DSH restart or a network hiccup it
-re-handshakes automatically, no manual steps required.
+> **Beta accounts**: self-registration is closed. To get an account, open the [“Get an account” section on the website](https://www.deepseek-claudex.cn/dshmobile/#register) and scan the QR code to contact the administrator (mention “DSH Mobile 申请”). Existing accounts can log in directly.
 
-## Open Source & Security
+## Features
 
-| Component | Status | Notes |
-| :-- | :-- | :-- |
-| **PC Bridge / plugin** | Open Source (MIT) | `plugins/`, npm package `@zdx8637/dshmobile-bridge` |
-| **Protocol contract** | Open | `docs/02-protocol.md` (single source of truth for the wire format) |
-| **E2EE design** | Open and auditable | `docs/plan-e2ee.md` (threat model + crypto parameters + handshake) |
-| **Android App** | Signed APK distribution | Download by scanning the QR code |
-| **Cloud Relay** | Hosted service | Auth / routing / audit |
+- **Native Android app**: devices and session tree, streaming chat, tool calls and results, syntax highlighting, model and reasoning-effort switching, permissions, queued messages, approval/question responses, file browsing, images and voice input.
+- **Always-available QR panel**: opened from the bottom of the DSH Web sidebar; login, phone authorization and device pairing all work by scanning. Light, dark and system themes.
+- **Multiple computers**: see the online state, sessions and subagent trees of every computer under one account.
+- **Superagent Harness**: let an Agent delegate work across computers — `agent_run`, `agent_steer`, `agent_run images`, plus `remote_jobs` / `remote_job_output` / `remote_job_kill`. These are native DSH tools and remain subject to the sandbox and approval policy.
+- Automatic reconnection and incremental context sync.
 
-The protocol and crypto implementations are fully public and independently auditable; business
-content is end-to-end encrypted, and the relay only forwards routing metadata — it cannot read
-your sessions.
+## Quick start
 
-## Installation
+### 1. Computer: install the DSH plugin
 
-**Pick your path first**: DSH **desktop app 0.2.0 or newer** → §A (GUI, recommended); legacy
-`dsh web` (**0.1.7**) → §B (CLI). Both install the same package
-`@zdx8637/dshmobile-bridge` (current plugin version **1.0.7**).
+Requires **DSH desktop 0.3.0** (verified on 0.3.0-rc.4).
 
-### A. PC — DSH 0.2.0 desktop app: install from the GUI (recommended)
-
-1. Open the DSH desktop app → plugin manager → click **「添加插件」** (Add plugin);
-2. Paste the package name **with an exact version** into the input box (its placeholder reads
-   「输入插件的包名、GitHub 仓库地址或本地目录路径。」 — a GitHub repository URL or a local directory
-   path is accepted there too):
+1. Open DSH → plugin manager → **「添加插件」** (Add plugin).
+2. Paste the package name with an exact version:
 
    ```
-   @zdx8637/dshmobile-bridge@1.0.7
+   @zdx8637/dshmobile-bridge@1.2.3
    ```
 
-3. On the right pick **「安装源」** — `npm 官方源` (official npm registry) or `中国大陆镜像源`
-   (Mainland-China mirror) — whichever your network reaches;
-4. Click install;
-5. **Restart DSH** — the host has to reload the plugin before it takes effect;
-6. Open the panel: a ▶ arrow appears at the bottom of the web sidebar — click to open it
-   (① login / grant code, ② encrypted pairing code).
+3. Pick an **install source** (official npm registry or the Mainland-China mirror) and install.
+4. **Restart DSH**. A ▶ arrow appears at the bottom of the Web sidebar; click it to open the plugin panel.
 
-> ⚠️ **Always pin an exact version** (e.g. `@zdx8637/dshmobile-bridge@1.0.7`). The profile directory
-> contains a `pnpm-lock.yaml`; when you reinstall by bare package name the lockfile can pin the
-> version back to the old one (measured: npm already served 1.0.2, yet a reinstall still left 1.0.0
-> installed).
+> ⚠️ **Always pin the exact version.** Plugins do not auto-update: uninstall the old version first, then install the new package name.
 
-> ⚠️ **Plugins do not auto-update.** The dialog says so outright —
-> 「插件安装后，暂不支持自动更新。若需升级，请先卸载再安装新版」. So to upgrade: uninstall in the
-> plugin manager first, then repeat the steps above with the new version number.
+### 2. Phone: install the Android app
 
-### B. PC — DSH 0.1.7 (legacy: `dsh web` + CLI): install from the CLI
+Open the [download section of the website](https://www.deepseek-claudex.cn/dshmobile/#download) on your phone (or scan the QR code there) and install the APK: **Android 8.0+, about 17 MB, no Google services required**. Android only — iOS is not supported.
 
-```sh
-npx -y @deepseek-ai/dsh plugin --profile web add @zdx8637/dshmobile-bridge@latest
-# after restarting dsh, a ▶ arrow appears at the bottom of the web sidebar — click to open the panel
+### 3. Scan to connect
+
+Log in to the App with the account provided by the administrator, then scan the QR code at the bottom of the DSH sidebar on your computer.
+
+## Architecture & security
+
+```
+Android App ──WSS──▶ Cloud Relay ──WSS──▶ Computer Bridge (DSH plugin) ──▶ 127.0.0.1 DSH
 ```
 
-> Requires `pnpm` (the `dsh plugin` subcommand depends on it; `corepack enable` or
-> `npm i -g pnpm`). Legacy only: npm `latest` for `@deepseek-ai/dsh` points at the 0.1.7 CLI, so
-> this command pulls the 0.1.7 `dsh plugin`. **On 0.2.0 or newer use §A (the GUI) instead** — the CLI
-> is not the 0.2.0 install path.
+- The computer only makes **outbound connections**: no local port is exposed, and no public IP or port forwarding is needed. It reconnects automatically after a DSH restart or a network hiccup.
+- Sessions, tools and subagents run on your own computer; the phone is a remote client.
+- Transport uses HTTPS / WSS. **End-to-end encryption (E2EE) is currently disabled (turned off on 2026-10-18)**: messages are forwarded through the hosted relay, which can see their content. Do not treat this as a confidential channel. The E2EE documents in this repo are historical design notes from before it was disabled.
+- The open-source part of this repo is the DSH plugin (MIT); the Android app and cloud relay source are not part of this repository.
 
-### Phone (Android App)
+## DSH version compatibility
 
-Scan the QR code on the PC panel → download the signed APK from the landing page (current version
-**v1.0.0**). Then scan in the App: ① first to log in, ② then for E2EE pairing — once paired, a
-**shield badge** appears in the device list (E2EE is active). A shield with a slash means plaintext;
-both are grey — the difference is the shape, not the colour.
-
-## DSH Version Requirement
-
-The plugin **supports the v2 protocol only, i.e. DSH v0.1.5 or newer**. The legacy protocol for
-older DSH builds was **removed entirely** in `0.1.0-beta.23`.
-
-| DSH version | Plugin behavior |
+| DSH version | Status |
 | :-- | :-- |
-| **v0.1.5 or newer** | Full support: `/api` session auth (launch token → session Cookie), Typert endpoints (`session/*` etc.), `/api/remote.mux` stream multiplexing, `$events` approval/question waterfalls |
-| **v0.1.0-rc.6 or older** | **Not supported** — upgrade DSH first, then install this plugin |
+| **0.3.0 line** (verified on 0.3.0-rc.4; rc.5 is a compatible fix) | ✅ Recommended |
+| 0.2.x | ⚠️ Legacy interface fallback kept; works, but new features target 0.3.0 |
+| **0.4.0-alpha.1** | ⏳ Not yet compatible (upstream removed `session/page` and other APIs). Stay on 0.3.0 for now. |
 
-> This is a deliberate narrowing: the dual-protocol branch was a long-standing defect hotspot, since
-> every change had to be verified on both paths. If you are still on a pre-v2 DSH, stay on
-> `0.1.0-beta.22`, or upgrade DSH first.
-
-## Directory
+## Docs & directories
 
 | Path | Contents |
 | :-- | :-- |
-| `plugins/` | PC Bridge plugin (host + bridge daemon + web panel), open source |
-| `docs/02-protocol.md` | Relay envelopes, message types, device semantics (wire-format contract) |
-| `docs/plan-e2ee.md` | E2EE v1 design (threat model, cryptography, handshake, pinning) |
-| `docs/e2ee-identity-issues.md` | E2EE identity/pairing investigation (torn-read key regeneration, restart self-heal, etc.) |
-| `docs/bridge-singleton.md` | Bridge single-instance protection: why duplicate bridges fight, the four defence layers, diagnostics |
+| [plugins/README.md](./plugins/README.md) | Full plugin docs, Superagent tools and development notes |
+| [landing/](./landing/) | Official website source (`index.html`) and `latest.json` |
+| [docs/02-protocol.md](./docs/02-protocol.md) | Relay envelopes, message types and the wire-format contract |
+| [docs/ui-v4-panel.md](./docs/ui-v4-panel.md) | v4 panel design |
+| [docs/landing-page.md](./docs/landing-page.md) | Website maintenance notes |
+| [docs/bridge-singleton.md](./docs/bridge-singleton.md) | Single-instance protection and diagnostics |
+| [docs/dsh-session-archive.md](./docs/dsh-session-archive.md) | Session archiving notes |
 
-## Trust & Self-hosting (roadmap)
+## License
 
-- Today the relay is a hosted service operated by the author; content privacy is guaranteed by
-  E2EE, and the relay only routes and forwards metadata.
-- A **reference self-hosted relay** (reference implementation, ≠ the production service) will be
-  released later so you can self-host: `Android → self-hosted relay → Bridge → DSH`. Account
-  system, monitoring, and scaling remain the operator's concern.
-
-## Privacy & Secrets
-
-This repository contains no real credentials. Android signing keys, relay account passwords, and
-server SSH credentials live only in local/private channels — always injected via environment
-variables and referenced as placeholders in docs.
+MIT

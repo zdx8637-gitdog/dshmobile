@@ -1,6 +1,6 @@
 # @zdx8637/dshmobile-bridge
 
-[中文文档](./README.zh.md)
+[中文文档](./README.zh.md) · [Official website](https://www.deepseek-claudex.cn/dshmobile/)
 
 **Zero-friction remote bridge for your phone**: install once, no networking
 configuration, no local patches — after restarting dsh, a persistent QR panel appears in the
@@ -21,7 +21,7 @@ left sidebar (cross-platform, immune to DSH upgrades).
 
 **Pick your path first**: DSH **desktop app 0.2.0 or newer** → §A (GUI, recommended);
 legacy `dsh web` (**0.1.7**) → §B (CLI). Both install the same package,
-`@zdx8637/dshmobile-bridge` (current version **1.1.7**).
+`@zdx8637/dshmobile-bridge` (current version **1.2.3**).
 
 ### A. DSH 0.2.0 desktop app — install from the GUI (recommended)
 
@@ -31,7 +31,7 @@ legacy `dsh web` (**0.1.7**) → §B (CLI). Both install the same package,
    path is accepted there too):
 
    ```
-   @zdx8637/dshmobile-bridge@1.1.7
+   @zdx8637/dshmobile-bridge@1.2.3
    ```
 
 3. On the right pick **「安装源」** — `npm 官方源` (official npm registry) or `中国大陆镜像源`
@@ -40,7 +40,7 @@ legacy `dsh web` (**0.1.7**) → §B (CLI). Both install the same package,
 5. **Restart DSH** — the host has to reload the plugin before it takes effect;
 6. Open the panel: a ▶ arrow appears at the bottom of the web sidebar — click to open it.
 
-> ⚠️ **Always pin an exact version** (e.g. `@zdx8637/dshmobile-bridge@1.1.7`). The profile directory
+> ⚠️ **Always pin an exact version** (e.g. `@zdx8637/dshmobile-bridge@1.2.3`). The profile directory
 > contains a `pnpm-lock.yaml`; when you reinstall by bare package name the lockfile can pin the
 > version back to the old one (measured: npm already served 1.0.2, yet a reinstall still left 1.0.0
 > installed).
@@ -186,7 +186,7 @@ Lets an agent delegate tasks to agents on your other computers and get the resul
 |---|---|
 | `computers_list` | Devices of this account with online status |
 | `sessions_list(computer, limit?)` | Conversations of one computer (id, title, **cwd**, running) |
-| `agent_run(computer, prompt, sessionId?/cwd?, idemKey?, softTimeoutMs?, depth?, chain?)` | Start a **DSH background job** that dispatches the prompt and collects the final answer; read it with the built-in `job_output` |
+| `agent_run(computer, prompt, images?, sessionId?/cwd?, permission?, model?, reasoningEffort?, idemKey?, softTimeoutMs?, depth?, chain?)` | Start a **DSH background job** that dispatches the prompt and collects the final answer; read it with the built-in `job_output` |
 | `agent_steer(computer, sessionId, prompt, images?)` | **Steer** the remote conversation: insert an extra prompt at the agent's next step (DSH steer) without cancelling its current turn. Use it to add requirements after `agent_run`; the target `sessionId` comes from that call |
 | `remote_jobs(computer, sessionId)` | Background jobs of that conversation (needs the **updated bridge** on that computer) |
 | `remote_job_output(computer, sessionId, jobId, offset?)` | Retained output of one remote job |
@@ -204,6 +204,7 @@ Lets an agent delegate tasks to agents on your other computers and get the resul
   as DSH background jobs (they keep running after the conversation closes) and
   remote execution follows the same sandbox and approval policy as local tools.
 - `idemKey` makes retries safe: the same key returns the existing job.
+- `agent_run` `images`: attach local images to the remote conversation (up to 5; ≤8 MB each; ≤9 MB total; PNG / JPEG / WebP / GIF) as native image blocks. `permission` / `model` / `reasoningEffort` configure the remote session before dispatch. Images only — ordinary file attachments are not supported yet.
 - `agent_steer` uses the DSH steer semantics (`sessions.steer` → `session/prompt mode:"steer"`):
   the remote agent sees the prompt at its next step; the current step is not interrupted.
   If the session is already idle the steer wakes it. Images are accepted in the same shape

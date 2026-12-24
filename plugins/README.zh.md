@@ -1,6 +1,6 @@
 # @zdx8637/dshmobile-bridge
 
-[English version](./README.md)
+[English version](./README.md) · [官网](https://www.deepseek-claudex.cn/dshmobile/)
 
 **开箱即用的手机远程桥接**：装一次即用，无需任何网络配置、无需本地补丁，
 重启 dsh 后左侧栏即出现常驻二维码面板（跨平台，DSH 升级免疫）。
@@ -16,7 +16,7 @@
 ## 安装
 
 **先选方式**：DSH **桌面版 0.2.0 及以上** → 用 §A（GUI，推荐）；旧版 `dsh web`（**0.1.7**）→ 用 §B（CLI）。
-两种方式装的是同一个包：`@zdx8637/dshmobile-bridge`（当前版本 **1.1.7**）。
+两种方式装的是同一个包：`@zdx8637/dshmobile-bridge`（当前版本 **1.2.3**）。
 
 ### A. DSH 0.2.0 桌面版：GUI 安装（推荐）
 
@@ -25,7 +25,7 @@
    本地目录路径。」，GitHub 仓库地址与本地目录路径它同样接受）：
 
    ```
-   @zdx8637/dshmobile-bridge@1.1.7
+   @zdx8637/dshmobile-bridge@1.2.3
    ```
 
 3. 右侧 **「安装源」** 按网络情况选 `npm 官方源` 或 `中国大陆镜像源`；
@@ -33,7 +33,7 @@
 5. **重启 DSH**（宿主需要重新加载插件才会生效）；
 6. 打开面板：Web 左侧栏底部出现 ▶ 箭头，点开即配置面板。
 
-> ⚠️ **务必带上精确版本号**（如 `@zdx8637/dshmobile-bridge@1.1.7`）。
+> ⚠️ **务必带上精确版本号**（如 `@zdx8637/dshmobile-bridge@1.2.3`）。
 > profile 目录里有 `pnpm-lock.yaml`，只写包名重装时锁文件可能把版本钉回旧的
 > （实测：线上已经发到 1.0.2，重装后却仍然是 1.0.0）。
 
@@ -157,7 +157,7 @@ node scripts/smoke-grant.mjs <u> <p>    # 手机授权模式冒烟
 |---|---|
 | `computers_list` | 本账号电脑与在线状态 |
 | `sessions_list(computer, limit?)` | 某台电脑的会话（含 **cwd**、运行状态） |
-| `agent_run(computer, prompt, sessionId?/cwd?, idemKey?, softTimeoutMs?, depth?, chain?)` | 以 **DSH 后台 job** 形式派活并收集最终回复；用内建 `job_output` 读取 |
+| `agent_run(computer, prompt, images?, sessionId?/cwd?, permission?, model?, reasoningEffort?, idemKey?, softTimeoutMs?, depth?, chain?)` | 以 **DSH 后台 job** 形式派活并收集最终回复；用内建 `job_output` 读取 |
 | `agent_steer(computer, sessionId, prompt, images?)` | 给远端会话**插队引导**一条 prompt（DSH steer）：远端在下一步收到，不取消当前回合。用于 `agent_run` 之后追加/变更要求；`sessionId` 来自该次调用 |
 | `remote_jobs(computer, sessionId)` | 远端会话的后台任务（需目标机为新版桥） |
 | `remote_job_output(computer, sessionId, jobId, offset?)` | 读远端任务输出 |
@@ -169,6 +169,7 @@ node scripts/smoke-grant.mjs <u> <p>    # 手机授权模式冒烟
 - 原生集成：这组工具属于 DSH 原生工具系统，任务以 DSH 后台 job 运行（关掉对话也会继续），远端执行同样受沙盒与审批策略约束。
 - **软超时**（默认 30 分钟）：任务继续跑，主 Agent 收到提醒后自行决定继续等待或 `job_kill`。
 - `idemKey` 幂等：同 key 复用同一任务，避免重复派发。
+- `agent_run` 的 `images`：给远端会话附上本地图片（最多 5 张；单张 ≤8 MB，合计 ≤9 MB；PNG / JPEG / WebP / GIF），作为原生 image 块。`permission` / `model` / `reasoningEffort` 可在派发前设置远端会话；当前只支持图片，普通文件暂不支持。
 - `agent_steer` 走 DSH 的 steer 语义（`sessions.steer` → `session/prompt mode:"steer"`）：
   远端 Agent 在下一步看到这条 prompt，当前这一步不会被打断；会话已空闲时会唤醒它。
   `images` 的形状与上限和 `agent_run` 相同（最多 5 张；单张 ≤8 MB，合计 ≤9 MB）。
