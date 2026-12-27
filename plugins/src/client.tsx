@@ -366,6 +366,11 @@ body { --dsm-font: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
 .dsm-opt__text { display:flex; flex-direction:column; gap:1px; min-width:0; }
 .dsm-opt__text b { font-weight:400; font-size:13px; line-height:20px; color:var(--dsm-t1); }
 .dsm-opt__text span { font-size:11px; line-height:16px; color:var(--dsm-t4); }
+/* DSH 的 corner_shape.css 用 * 把 corner-shape 设成 superellipse(1.5)（实测 --dsw-corner-shape）。
+   圆点 / 胶囊必须显式回正，否则 6px 状态点、34×20 开关与 16px 滑钮都会渲染成"圆角方块"
+   （2026-12-12 用户在真机截图里发现：开关看起来是方的）。矩形（卡片 / 按钮 / 输入框）
+   继续保持 DSH 的 superellipse，和宿主自己的组件一致。 */
+.dsm-switch, .dsm-switch i, .dsm-dot, .dsm-meta i, .dsm-entry__badge { corner-shape: round; }
 .dsm-switch { width:34px; height:20px; border-radius:999px; border:0; background:var(--dsm-line3);
   position:relative; cursor:pointer; flex:none; padding:0; transition:background .16s; }
 .dsm-switch i { position:absolute; top:2px; left:2px; width:16px; height:16px; border-radius:50%;
@@ -462,11 +467,18 @@ body { --dsm-font: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
 
 function ensureStyle() {
   if (typeof document === "undefined") return;
-  if (document.getElementById(STYLE_ID)) return;
-  const el = document.createElement("style");
-  el.id = STYLE_ID;
-  el.textContent = CSS;
-  document.head.appendChild(el);
+  const existing = document.getElementById(STYLE_ID) as HTMLStyleElement | null;
+  if (!existing) {
+    const el = document.createElement("style");
+    el.id = STYLE_ID;
+    el.textContent = CSS;
+    document.head.appendChild(el);
+    return;
+  }
+  // ⚠ 只按 id 判"已注入"是错的：热更新（HMR）或旧 bundle 留下的同名 <style> 会挡住新样式，
+  //   实测现象 = DOM 是 v4、皮肤还是 v3（面板被拉成 360、二维码卡没有了）。
+  //   每次渲染都对一遍内容，保证"源码换了一份，样式也跟着换"。
+  if (existing.textContent !== CSS) existing.textContent = CSS;
 }
 
 /* ============================ 图标（取自 DSH 官方图标集） ============================ */

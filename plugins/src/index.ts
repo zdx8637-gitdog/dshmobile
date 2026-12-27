@@ -1079,9 +1079,9 @@ export function apply(ctx: any, _config: any = {}) {
     return "";
   }
 
-  /** 从 connection 服务提取 launch token；成功返回 true。多渠道共用，保证不重不漏。
+  /** 从 webServer 的 webserver/entry-url 事件提取 launch token；成功返回 true。
    *  端口与 token 分开记：端口未解析也能继续等（轮询不会停），但**不猜端口**。
-   *  DSH 0.3.0 起 connection.authenticatedUrl 被移除 → 改走 webserver/entry-url 事件。 */
+   *  DSH 0.4.0：只走 webserver/entry-url，不再保留旧 connection.authenticatedUrl 回退。 */
   function applyToken(connectionCtx: any, source: string): boolean {
     try {
       // 端口：注入式 ctx 用属性直取；sync/poll 传的 {connection,webServer} 普通对象同样兼容
@@ -1094,25 +1094,17 @@ export function apply(ctx: any, _config: any = {}) {
         tokenDiag(source, "waiting: webServer 端口未解析（不猜端口，继续轮询）");
         return false;
       }
-      const conn = connectionCtx?.connection ?? connectionCtx?.get?.("connection");
-      if (conn && typeof conn.authenticatedUrl === "function") {
-        // 旧版 DSH（≤0.2.x）：connection 直接提供带 token 的 URL
-        const authed = conn.authenticatedUrl(dshBaseUrl());
-        const token = new URL(authed).searchParams.get("token") ?? "";
-        if (token && token !== dshLaunchToken) setDshLaunchToken(token, source);
-        return Boolean(token);
-      }
-      // 新版 DSH（0.3.0+）：token 由 webserver/entry-url 事件提供
+      // DSH 0.4.0：launch token 只由 webserver/entry-url 事件提供（旧 connection.authenticatedUrl 已移除）。
       if (ws) {
         const token = tokenFromEntryUrl(ws, source);
         if (token) {
           setDshLaunchToken(token, source);
           return true;
         }
-        tokenDiag(source, "connection service not visible (0.3.0: waiting webserver/entry-url token)");
+        tokenDiag(source, "waiting: webserver/entry-url token");
         return false;
       }
-      tokenDiag(source, "connection service not visible");
+      tokenDiag(source, "webServer service not visible");
       return false;
     } catch (err: any) {
       tokenDiag(source, `failed: ${err?.message ?? err}`);

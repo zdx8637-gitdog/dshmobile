@@ -25,6 +25,10 @@ const SPEECH_TRANSFER_TTL_MS = 60000;
 /** 语音 bundle 未挂载时 DSH 回的错误码：只用来区分「PC 没开语音」与「PC 内部故障」。 */
 const SPEECH_NOT_MOUNTED_CODES = new Set(["gateway/invocation-unavailable", "gateway/definition-unavailable", "gateway/method-unavailable"]);
 
+/** Superagent files：单次 session/prompt 附件的原始字节上限（与调用方 images 共享 10 MiB 预算）。 */
+const PROMPT_FILES_MAX_TOTAL_BYTES = 10 * 1024 * 1024;
+const PROMPT_FILES_MAX_COUNT = 5;
+
 /**
  * `inbox` 投影 → 手机端**队列帧的 items（旧形状）**。
  *
@@ -443,6 +447,8 @@ export class Adapter {
     //   snapshot 投影 —— 目标从 active 变 complete 这种**订阅之后的变更**在 follow 流上根本不出现。
     this.sessionProjections = new Map();
     this.workspaceBaseline = null;   // workspace/follow 基线 { items, archivedSessionIds }
+    this.workspaceEnvironments = new Map(); // DSH 0.4：environmentId -> EnvironmentView（仅桥内保存）
+    this.pinnedSessionIds = [];            // DSH 0.4：workspace/follow 的 pinned 增量
     this.workspaceWaiter = null;     // 等待首个 workspace 基线的 promise
     // eventId（$events waterfall rpcId）-> { sessionId, frame, request }，供 cancel 应答与重放
     this.waterfallStash = new Map();
@@ -462,6 +468,8 @@ export class Adapter {
     this.mux = mux;
     this.eventsClientId = "";
     this.workspaceBaseline = null;
+    this.workspaceEnvironments = new Map();
+    this.pinnedSessionIds = [];
     this.workspaceWaiter = null;
     this.sessionProjections = new Map();   // 物理连接重建 → 投影基线会重来一份
     const log = (what) => (err) => console.warn(`[dsh] stream ${what}:`, err?.message ?? err);
@@ -898,18 +906,25 @@ export class Adapter {
     this.relay.forwardEvent({ sessionId: sid, frame });
   }
 
-  /** workspace/follow 流：基线/增量维护工作区列表与归档集合。 */
+  /** workspace/follow 流：基线/增量维护工作区列表与归档集合。
+   *  DSH 0.4：baseline / replace 还携带 environments（以及 pinnedSessionIds）；
+   *  环境数据只保存在桥内，不改变 App 现有的 workspace.list 响应形状。 */
   handleWorkspaceFrame(value) {
     if (!value || typeof value.type !== "string") return;
-    const base = this.workspaceBaseline ?? { items: [], archivedSessionIds: [] };
-    if (value.type === "baseline") {
+    const setBaseline = (v) => {
       this.workspaceBaseline = {
-        items: Array.isArray(value.value?.items) ? value.value.items : [],
-        archivedSessionIds: Array.isArray(value.value?.archivedSessionIds) ? value.value.archivedSessionIds : [],
+        items: Array.isArray(v?.items) ? v.items : [],
+        archivedSessionIds: Array.isArray(v?.archivedSessionIds) ? v.archivedSessionIds : [],
       };
+      this.workspaceEnvironments = new Map(
+        (Array.isArray(v?.environments) ? v.environments : [])
+          .filter((e) => e && typeof e.environmentId === "string")
+          .map((e) => [e.environmentId, e]),
+      );
+      this.pinnedSessionIds = Array.isArray(v?.pinnedSessionIds) ? [...v.pinnedSessionIds] : [];
       this.archivedSessionIds = [...this.workspaceBaseline.archivedSessionIds];
-      // ★ 基线也要转推给手机：否则刷新后只能等下一次 upsert 才有工作区数据，
-      //   会话列表的项目分组会整片消失（直到某个 workspace 恰好被更新）。
+      // 基线也要转推给手机：否则刷新后只能等下一次 upsert 才有工作区数据，
+      // 会话列表的项目分组会整片消失（直到某个 workspace 恰好被更新）。
       this.relay.forwardEvent({
         frame: {
           type: "host/workspace-baseline",
@@ -917,9 +932,15 @@ export class Adapter {
           archivedSessionIds: this.workspaceBaseline.archivedSessionIds,
         },
       });
+    };
+    if (value.type === "baseline") {
+      setBaseline(value.value);
       this.workspaceWaiterDone?.(this.workspaceBaseline);
       return;
     }
+    // 0.4 的一代流里，replace 是覆盖前序状态的完整 baseline（不是新一代的开场帧）。
+    if (value.type === "replace") { setBaseline(value.value); return; }
+    const base = this.workspaceBaseline ?? { items: [], archivedSessionIds: [] };
     if (value.type === "upsert" && value.workspace?.workspaceId) {
       const idx = base.items.findIndex((w) => w.workspaceId === value.workspace.workspaceId);
       if (idx >= 0) base.items[idx] = value.workspace; else base.items.push(value.workspace);
@@ -943,6 +964,12 @@ export class Adapter {
       this.workspaceBaseline = base;
       this.archivedSessionIds = [...value.archivedSessionIds];
       this.relay.forwardEvent({ frame: { type: "host/archived-sessions-changed", archivedSessionIds: value.archivedSessionIds } });
+    } else if (value.type === "pinned" && Array.isArray(value.pinnedSessionIds)) {
+      this.pinnedSessionIds = [...value.pinnedSessionIds];
+    } else if (value.type === "environment" && value.environment?.environmentId) {
+      this.workspaceEnvironments.set(value.environment.environmentId, value.environment);
+    } else if (value.type === "environmentRemoved" && typeof value.environmentId === "string") {
+      this.workspaceEnvironments.delete(value.environmentId);
     }
   }
 
@@ -1526,6 +1553,41 @@ export class Adapter {
   }
 
   /**
+   * DSH 0.4 的文件附件通道：把 base64 文件上传到目标 Session 的 attachment store，
+   * 返回可放进同一条 session/prompt 的 `{type:"file", receiptId}` 块。
+   * receipt 只属于准确的 Session（会话被重建后要重新上传）。
+   */
+  async uploadPromptFiles(sessionId, files) {
+    if (!Array.isArray(files) || files.length === 0) return { ok: true, blocks: [] };
+    if (files.length > PROMPT_FILES_MAX_COUNT) {
+      return { ok: false, error: { code: "bad-request", message: `too many files: ${files.length} (max ${PROMPT_FILES_MAX_COUNT})` } };
+    }
+    let total = 0;
+    const blocks = [];
+    for (let i = 0; i < files.length; i++) {
+      const f = files[i];
+      if (!f || typeof f.name !== "string" || !f.name || typeof f.data !== "string" || !f.data) {
+        return { ok: false, error: { code: "bad-request", message: `files[${i}]: name and data are required` } };
+      }
+      total += Buffer.byteLength(f.data, "base64");
+      if (total > PROMPT_FILES_MAX_TOTAL_BYTES) {
+        return { ok: false, error: { code: "file-too-large", message: `files total exceeds ${PROMPT_FILES_MAX_TOTAL_BYTES} bytes` } };
+      }
+      const r = await this.dsh.unary("fileUploads/upload", {
+        agentId: sessionId,
+        request: { data: f.data, name: f.name },
+      }, { timeoutMs: 60000 });
+      if (!r.ok) return { ok: false, error: r.error };
+      const receiptId = r.value?.receiptId;
+      if (typeof receiptId !== "string" || receiptId.length === 0) {
+        return { ok: false, error: { code: "file-upload-failed", message: "fileUploads/upload returned no receiptId" } };
+      }
+      blocks.push({ type: "file", receiptId });
+    }
+    return { ok: true, blocks };
+  }
+
+  /**
    * 从会话日志里找某个 attachmentId 的元数据（老 App 只给 id 时用）。
    * 只翻最近几页（最多 4 页 × 100 条），找不到就返回 null —— 不做全量扫描。
    */
@@ -1534,7 +1596,7 @@ export class Adapter {
       const entry = await this.ensureSessionFollow(sessionId);
       let cursor = Number.isInteger(entry.cursor) ? entry.cursor : -1;
       for (let page = 0; page < 4; page++) {
-        const r = await this.dsh.unary("session/page", {
+        const r = await this.dsh.unary("session/events", {
           request: {
             address: this.#addressFor(sessionId),
             throughSeq: cursor,
@@ -1722,7 +1784,7 @@ export class Adapter {
         if (typeof sessionId !== "string") return this.relay.respond(requestId, type, { ok: false, error: { code: "bad-request", message: "sessionId is required" } });
         // 默认只取最近 20 条消息；上限 100 防止大会话打爆中继
         const capped = Math.min(Math.max(1, Number.isInteger(maxMessages) ? maxMessages : 10), 100);
-        // session/page 需要真实 throughSeq（-1 恒为空页）：先用 follow 拿 cursor
+        // session/events 需要真实 throughSeq（-1 恒为空页）：先用 follow 拿 cursor
         let cursor = -1;
         let projections = null;
         try {
@@ -1739,7 +1801,7 @@ export class Adapter {
           projections = liveProj;
         }
         const t0 = Date.now();
-        const r = await this.dsh.unary("session/page", {
+        const r = await this.dsh.unary("session/events", {
           request: {
             address: this.#addressFor(sessionId),
             throughSeq: cursor,
@@ -1803,13 +1865,8 @@ export class Adapter {
       case "session.models": {
         const { sessionId } = payload;
         if (typeof sessionId !== "string") return this.relay.respond(requestId, type, { ok: false, error: { code: "bad-request", message: "sessionId is required" } });
-        // DSH 0.3.0+：模型目录从 session/modelCatalog 迁到 models/catalog（结构相同）；
-        // 旧版 DSH 没有 models/catalog → 回退旧接口。
-        let r = await this.dsh.unary("models/catalog", {}, { timeoutMs: 30000 });
-        if (!r.ok) {
-          const old = await this.dsh.unary("session/modelCatalog", {}, { timeoutMs: 30000 });
-          if (old.ok) r = old;
-        }
+        // DSH 0.4.0：模型目录只走 models/catalog（旧 session/modelCatalog 已移除）。
+        const r = await this.dsh.unary("models/catalog", {}, { timeoutMs: 30000 });
         if (!r.ok) return this.relay.respond(requestId, type, { ok: false, error: r.error });
         // v2 ModelCatalog {default, routableProviders, groups, failures} → App 期望的 {current, routable, groups, failures}
         const c = r.value ?? {};
@@ -2087,12 +2144,16 @@ export class Adapter {
         }
       }
       case "sessions.run": {
-        const { sessionId, content } = payload ?? {};
+        const { sessionId, content, files } = payload ?? {};
         if (typeof sessionId !== "string" || !Array.isArray(content) || content.length === 0) {
           return this.relay.respond(requestId, type, { ok: false, error: { code: "bad-request", message: "sessionId and content are required" } });
         }
         // ⚠ 斜杠命令路由：恰好一个 text 块且以 / 开头 → commands/execute（实测 session.prompt 不会自动执行）
         const isSlash = content.length === 1 && content[0]?.type === "text" && typeof content[0].text === "string" && content[0].text.trim().startsWith("/");
+        const fileInputs = Array.isArray(files) ? files : [];
+        if (isSlash && fileInputs.length > 0) {
+          return this.relay.respond(requestId, type, { ok: false, error: { code: "bad-request", message: "files cannot be used with slash commands" } });
+        }
         // ★★ 2026-09-29：**requestId 只 mint 一次**（原来写在 `run()` 里），并**随响应回传给 App**。
         //
         //   两个原因：
@@ -2104,9 +2165,15 @@ export class Adapter {
         //   官方同构：`beginSubmission()` 铸造身份 → `prompt(..., requestId)`（见 dsh-api-session-controller）。
         //   ⚠ 斜杠命令走 `commands/execute`，**没有 prompt 回声** ⇒ 回传 null（App 退回旧行为）。
         const promptId = randomUUID();
+        let promptContent = content;
+        if (fileInputs.length > 0) {
+          const up = await this.uploadPromptFiles(sessionId, fileInputs);
+          if (!up.ok) return this.relay.respond(requestId, type, { ok: false, error: up.error });
+          promptContent = [...up.blocks, ...content];
+        }
         const run = () => isSlash
           ? this.dsh.unary("commands/execute", { agentId: sessionId, line: content[0].text.trim(), submittedAttachments: [] }, { timeoutMs: 30000 })
-          : this.dsh.unary("session/prompt", { request: { requestId: promptId, sessionId, mode: "queue", content } }, { timeoutMs: 30000 });
+          : this.dsh.unary("session/prompt", { request: { requestId: promptId, sessionId, mode: "queue", content: promptContent } }, { timeoutMs: 30000 });
         let r = await run();
         if (!r.ok && r.error?.code === "session/not-found") {
           // DSH 释放了该会话（空白会话被清理或 host 重启）：用原 id + 原 cwd 原位重建/恢复后重试一次
@@ -2115,6 +2182,12 @@ export class Adapter {
           const re = await this.dsh.unary("session/create", { request: { sessionId, ...(cwd ? { cwd } : {}) } }, { timeoutMs: 30000 });
           if (!re.ok) {
             return this.relay.respond(requestId, type, { ok: false, error: r.error });
+          }
+          if (fileInputs.length > 0) {
+            // receipt 属于旧 Agent；重建同一 sessionId 后必须重新上传文件
+            const up = await this.uploadPromptFiles(sessionId, fileInputs);
+            if (!up.ok) return this.relay.respond(requestId, type, { ok: false, error: up.error });
+            promptContent = [...up.blocks, ...content];
           }
           r = await run();
         }
@@ -2179,16 +2252,29 @@ export class Adapter {
       }
       case "sessions.steer": {
         // 中途介入：对运行中的会话插入引导消息（mode=steer）
-        const { sessionId, content } = payload ?? {};
+        const { sessionId, content, files } = payload ?? {};
         if (!Array.isArray(content) || content.length === 0) {
           return this.relay.respond(requestId, type, { ok: false, error: { code: "bad-request", message: "content is required" } });
         }
-        const req = () => ({ request: { requestId: randomUUID(), sessionId, mode: "steer", content } });
+        const fileInputs = Array.isArray(files) ? files : [];
+        let promptContent = content;
+        if (fileInputs.length > 0) {
+          const up = await this.uploadPromptFiles(sessionId, fileInputs);
+          if (!up.ok) return this.relay.respond(requestId, type, { ok: false, error: up.error });
+          promptContent = [...up.blocks, ...content];
+        }
+        const req = () => ({ request: { requestId: randomUUID(), sessionId, mode: "steer", content: promptContent } });
         let r = await this.dsh.unary("session/prompt", req(), { timeoutMs: 30000 });
         if (!r.ok && r.error?.code === "session/not-found") {
           const cwd = this.sessionCwd.get(sessionId);
           const re = await this.dsh.unary("session/create", { request: { sessionId, ...(cwd ? { cwd } : {}) } }, { timeoutMs: 30000 });
           if (!re.ok) return this.relay.respond(requestId, type, { ok: false, error: r.error });
+          if (fileInputs.length > 0) {
+            // receipt 属于旧 Agent；重建同一 sessionId 后必须重新上传文件
+            const up = await this.uploadPromptFiles(sessionId, fileInputs);
+            if (!up.ok) return this.relay.respond(requestId, type, { ok: false, error: up.error });
+            promptContent = [...up.blocks, ...content];
+          }
           r = await this.dsh.unary("session/prompt", req(), { timeoutMs: 30000 });
         }
         if (!r.ok) return this.relay.respond(requestId, type, { ok: false, error: r.error });

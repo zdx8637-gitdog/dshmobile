@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<meta name="description" content="DSH Mobile — DeepSeek Harness 的 Android 远程客户端。电脑装一次插件，手机扫码即连；无需公网 IP、无需内网穿透。支持 DSH 0.3.0 与 Superagent Harness：让 Agent 把任务派给账号下其它电脑上的 Agent，结果自动回传，也能给运行中的远端任务插队补一条新要求。" />
+<meta name="description" content="DSH Mobile — DeepSeek Harness 的 Android 远程客户端。电脑装一次插件，手机扫码即连；无需公网 IP、无需内网穿透。支持 DSH 0.4.0-rc.1 与 Superagent Harness：让 Agent 把任务派给账号下其它电脑上的 Agent，结果自动回传，也能给运行中的远端任务插队补一条新要求，或带上本地文件。" />
 <title>DSH Mobile · 离开电脑，继续你的 Agent 工作</title>
 <link rel="icon" href="icon/favicon.ico" sizes="any" />
 <link rel="icon" type="image/svg+xml" href="icon/dsh-mobile-app.svg" />
@@ -345,13 +345,13 @@
         <div class="hero-meta">
           <span>Android 8.0+ · 无需谷歌服务</span>
           <span>开源 · MIT</span>
-          <span>插件 1.2.3 · App 1.0.11</span>
+          <span>插件 1.3.0 · App 1.0.11</span>
         </div>
         <a class="card" href="#superagent" style="margin-top:18px;padding:14px 16px;display:flex;gap:12px;align-items:center;text-decoration:none;border:1px solid rgba(86,134,254,.55);background:linear-gradient(135deg,rgba(86,134,254,.18),rgba(86,134,254,.04));">
           <span class="chip" style="margin:0;background:var(--blue-2);color:#fff;font-weight:700">NEW</span>
           <span style="line-height:1.45">
-            <b>v1.2.3 跨机插队引导</b><br />
-            <span style="color:var(--muted)">Agent 正在另一台电脑干活时，也能把新要求直接插队交给它 →</span>
+            <b>v1.3.0 跨机文件传输</b><br />
+            <span style="color:var(--muted)">Agent 还能把本地文件带给另一台电脑上的 Agent（≤10 MiB），也能随时插队新要求 →</span>
           </span>
         </a>
       </div>
@@ -369,9 +369,9 @@
               <span class="dot r"></span><span class="dot y"></span><span class="dot g"></span>
               <button class="copy" id="copyHero">复制包名</button>
             </div>
-            <div class="term-body"><span class="p">▸</span> <span id="cmdHero">@zdx8637/dshmobile-bridge@1.2.3</span></div>
+            <div class="term-body"><span class="p">▸</span> <span id="cmdHero">@zdx8637/dshmobile-bridge@1.3.0</span></div>
           </div>
-          <p class="term-note">安装方式（<b>DSH 桌面版 0.2.0+，已适配 0.3.0</b>）：打开 DSH → 插件管理器 → <b>「添加插件」</b> → 粘贴上面的包名（带版本号）→ 选「安装源」→ 安装 → <b>重启 DSH</b>，Web 左侧栏底部出现 ▶ 箭头，点开即插件面板。<br />旧版 <code>dsh web</code>（0.1.7）：<code>npx -y @deepseek-ai/dsh plugin --profile web add @zdx8637/dshmobile-bridge@latest</code>，需本机已装 <b>pnpm</b>。</p>
+          <p class="term-note">安装方式（<b>DSH 桌面版 0.4.0-rc.1</b>）：打开 DSH → 插件管理器 → <b>「添加插件」</b> → 粘贴上面的包名（带版本号）→ 选「安装源」→ 安装 → <b>重启 DSH</b>，Web 左侧栏底部出现 ▶ 箭头，点开即插件面板。</p>
         </div>
 
         <div class="pane" id="pane-phone">
@@ -432,7 +432,7 @@
           <div class="icon"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg></div>
           <h3>装个插件就行</h3>
           <div class="k">Bridge as a Plugin</div>
-          <p>在 DSH 插件管理器里粘贴包名即可接入。不改本地源码，全平台通用，已适配 DSH 0.3.0。</p>
+          <p>在 DSH 插件管理器里粘贴包名即可接入。不改本地源码，全平台通用，已适配 DSH 0.4.0-rc.1。</p>
         </div>
         <div class="card fcard reveal">
           <div class="icon"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 3l7 4v5c0 4.2-2.9 7.6-7 9-4.1-1.4-7-4.8-7-9V7l7-4z"/><path d="M9.5 12.5l1.8 1.8 3.4-3.6"/></svg></div>
@@ -497,7 +497,7 @@
   <section class="sec" id="superagent">
     <div class="wrap">
       <div class="sec-head reveal">
-        <span class="chip">Superagent Harness · 1.2.3</span>
+        <span class="chip">Superagent Harness · 1.3.0</span>
         <h2>Agent 调度 Agent，<span class="hl">跨电脑协同</span></h2>
         <p class="sec-sub">笔记本性能不够？让它直接把重活派给家里的台式机。派发、等待、拿回结果全自动完成，不用配 SSH，也不用搞内网穿透。</p>
       </div>
@@ -515,7 +515,7 @@
             所有远程操作依然受沙盒和审批机制保护，安全可控。
           </p>
           <p>
-            图片也能一起带到远端（<code>agent_run</code> 的 <code>images</code>，最多 5 张）；远端任务正在跑时，主 Agent 可以用
+            图片也能一起带到远端（<code>agent_run</code> 的 <code>images</code>，最多 5 张），还能附上本地文件（<code>files</code>，最多 5 个，合计 ≤10 MiB，与图片共用 10 MiB 预算）；远端任务正在跑时，主 Agent 可以用
             <code>agent_steer</code> 插队一条新要求——下一步生效，不用等这一轮结束。
           </p>
         </div>
@@ -534,11 +534,10 @@
       <div>
         <div class="card step reveal">
           <div class="step-head"><span class="num">1</span><h3>装插件</h3></div>
-          <p>打开 <b>DSH 桌面版（0.2.0+）</b> → 插件管理器 → 「添加插件」→ 粘贴下面的包名 → 安装，然后<b>重启 DSH</b>。</p>
-          <div class="mini-term"><span style="color:var(--blue-2)">▸</span> @zdx8637/dshmobile-bridge@1.2.3
+          <p>打开 <b>DSH 桌面版（0.4.0-rc.1）</b> → 插件管理器 → 「添加插件」→ 粘贴下面的包名 → 安装，然后<b>重启 DSH</b>。</p>
+          <div class="mini-term"><span style="color:var(--blue-2)">▸</span> @zdx8637/dshmobile-bridge@1.3.0
             <button class="copy" style="position:absolute;top:10px;right:12px" data-copy="cmd1">复制</button>
           </div>
-          <p style="margin-top:10px">旧版 <code>dsh web</code>（0.1.7）：<code>npx -y @deepseek-ai/dsh plugin --profile web add @zdx8637/dshmobile-bridge@latest</code>，需本机已装 pnpm。</p>
         </div>
         <div class="card step reveal">
           <div class="step-head"><span class="num">2</span><h3>下 App</h3></div>
@@ -645,7 +644,7 @@
   var APK_VERSION = "1.0.0";
   var APK_FILE = "DSH-Mobile-" + APK_VERSION + ".apk";
   var PROD_ORIGIN = "https://www.deepseek-claudex.cn";
-  var NPM_CMD = "@zdx8637/dshmobile-bridge@1.2.3";
+  var NPM_CMD = "@zdx8637/dshmobile-bridge@1.3.0";
   var GITHUB = "https://github.com/zdx8637-gitdog/dshmobile";
   var params = new URLSearchParams(location.search);
 

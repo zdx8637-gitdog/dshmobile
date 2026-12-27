@@ -4,7 +4,7 @@
 
 **Zero-friction remote bridge for your phone**: install once, no networking
 configuration, no local patches — after restarting dsh, a persistent QR panel appears in the
-left sidebar (cross-platform, immune to DSH upgrades).
+left sidebar (cross-platform; currently adapted to DSH 0.4.0-rc.1).
 
 - **Persistent QR** (arrow popup at the bottom of the web sidebar): always scannable, independent
   of login state —
@@ -19,100 +19,47 @@ left sidebar (cross-platform, immune to DSH upgrades).
 
 ## Install
 
-**Pick your path first**: DSH **desktop app 0.2.0 or newer** → §A (GUI, recommended);
-legacy `dsh web` (**0.1.7**) → §B (CLI). Both install the same package,
-`@zdx8637/dshmobile-bridge` (current version **1.2.3**).
+**Requires DSH desktop 0.4.0-rc.1 (the 0.4.0 line).** Since 1.3.0 the plugin supports DSH 0.4 only — 0.3.x and older are no longer compatible.
+Current version: `@zdx8637/dshmobile-bridge` **1.3.0**.
 
-### A. DSH 0.2.0 desktop app — install from the GUI (recommended)
+### Install or upgrade
 
 1. Open the DSH desktop app → plugin manager → click **「添加插件」** (Add plugin);
-2. Paste the package name **with an exact version** into the input box (its placeholder reads
-   「输入插件的包名、GitHub 仓库地址或本地目录路径。」 — a GitHub repository URL or a local directory
-   path is accepted there too):
+2. Paste the package name with an exact version:
 
    ```
-   @zdx8637/dshmobile-bridge@1.2.3
+   @zdx8637/dshmobile-bridge@1.3.0
    ```
 
-3. On the right pick **「安装源」** — `npm 官方源` (official npm registry) or `中国大陆镜像源`
-   (Mainland-China mirror) — whichever your network reaches;
-4. Click install;
-5. **Restart DSH** — the host has to reload the plugin before it takes effect;
-6. Open the panel: a ▶ arrow appears at the bottom of the web sidebar — click to open it.
+3. Choose an **install source** on the right — `npm 官方源` (official registry) or `中国大陆镜像源` (Mainland mirror) — and install;
+4. **Restart DSH** — the host has to reload the plugin before it takes effect;
+5. A ▶ arrow appears at the bottom of the Web sidebar; click it to open the plugin panel.
 
-> ⚠️ **Always pin an exact version** (e.g. `@zdx8637/dshmobile-bridge@1.2.3`). The profile directory
-> contains a `pnpm-lock.yaml`; when you reinstall by bare package name the lockfile can pin the
-> version back to the old one (measured: npm already served 1.0.2, yet a reinstall still left 1.0.0
-> installed).
+> ⚠️ **Upgrading from an old release (plugin 1.2.3 / DSH 0.3.x)**: uninstall the old plugin in the plugin manager, upgrade DSH to 0.4.0-rc.1, then install plugin 1.3.0. Old APIs were removed; there is no old-version compatibility path.
+> ⚠️ **Always pin the exact version**; plugins do not auto-update. Upgrade = uninstall the old version, then install the new package name.
 
-> ⚠️ **Plugins do not auto-update.** The dialog says so outright —
-> 「插件安装后，暂不支持自动更新。若需升级，请先卸载再安装新版」. So to upgrade: uninstall in the
-> plugin manager first, then repeat the steps above with the new version number.
+### Phone app
 
-### B. DSH 0.1.7 (legacy: `dsh web` + CLI) — install from the CLI
+Scan the QR code on the panel → [official website](https://www.deepseek-claudex.cn/dshmobile/) → download the Android App (currently **1.0.11**, Android 8.0+).
 
-```sh
-npx -y @deepseek-ai/dsh plugin --profile web add @zdx8637/dshmobile-bridge@latest
-# after restarting dsh, a ▶ arrow appears at the bottom of the web sidebar — click to open the panel
-```
+## Panel channel
 
-Prerequisite: `pnpm` (the `dsh plugin` subcommand depends on it; `corepack enable` or
-`npm i -g pnpm`).
-
-> Legacy only: npm `latest` for `@deepseek-ai/dsh` points at the 0.1.7 CLI, so this command pulls the
-> 0.1.7 `dsh plugin`. **On 0.2.0 or newer use §A (the GUI) instead** — the CLI is not the 0.2.0
-> install path.
-
-Phone App: scan the panel QR → download the APK from the landing page (or from the
-[releases page](https://github.com/zdx8637-gitdog/dshmobile/releases)).
-
-## Patch-free: official RPC channel first, local HTTP as fallback
-
-DSH 0.1.0-rc.6 does not expose third-party settings namespaces to the browser (upstream marks
-this as deferred work). This plugin **does not depend on that channel**: the panel prefers the
-**official connection service RPC channel** (`ctx.connection.rpc`, channel `/dshmobile`, a
-same-origin relative path with no origin dependency) and automatically falls back to local HTTP at
-`127.0.0.1:17653` (status polling + action dispatch, CORS echoes the caller origin) when that
-service is unavailable. Both channels share the same payloads and actions, therefore
+The panel prefers the **official connection-service RPC channel** (`ctx.connection.rpc`, channel `/dshmobile`, a same-origin relative path) and falls back to the local HTTP endpoint at `127.0.0.1:17653` when that service is unavailable. Both channels share the same data and actions:
 
 - install-and-go, **no local patches**;
-- Windows/macOS/Linux;
-- works in the desktop app (window origin `dsh-app://app`) and in `dsh web`;
-- DSH upgrades cannot break it (historical versions ≤ 0.1.0-beta.3 needed the deprecated
-  `scripts/expose-settings-namespace.ps1` patch).
+- Windows / macOS / Linux;
+- works in the desktop app (`dsh-app://app`) and in `dsh web`.
 
-## DSH v0.1.5+ adaptation (legacy DSH support removed)
+## DSH 0.4 adaptation
 
-Since v0.1.5 DSH added browser-session auth to the local web service (the URL printed by
-`dsh web` carries a process-level launch token → the browser exchanges it for a session Cookie,
-and every `/api` request is validated), and upgraded the RPC protocol to Typert endpoints
-(`session/list`, `{args}` payloads, `/api/remote.mux` stream multiplexing, `$events`
-approval/question waterfalls). The plugin adapts automatically since 0.1.0-beta.17:
+Plugin 1.3.0 uses only the DSH 0.4 interfaces and keeps no old-API fallback:
 
-- the host half obtains the launch token via `ctx.connection.authenticatedUrl()` and hands it to
-  the bridge child process;
-- the bridge exchanges the token for a Cookie once (HMAC-signed, valid 30 days), caches it in the
-  state directory, re-mints on 401, and attaches it to every `/api` request and WS upgrade;
-- session/workspace/command endpoints are mapped to the new protocol; events flow through
-  `/api/remote.mux` (`session/follow` + `workspace/follow` + `session/control`); approvals and
-  questions flow through `$events` + `$events/result`.
+- the host obtains the launch token from the `webserver/entry-url` event (the old `connection.authenticatedUrl` branch is removed);
+- session history and attachment metadata use `session/events` (the removed `session/page` is no longer called);
+- the model catalog calls only `models/catalog` (the old `session/modelCatalog` fallback is removed);
+- `workspace/follow` consumes DSH 0.4 `environments` / `pinnedSessionIds` and the `replace`, `environment`, `environmentRemoved` frames, without changing the `workspace.list` response shape sent to the App.
 
-> ⚠️ **Legacy DSH support (≤ v0.1.0-rc.6) was removed in 0.1.0-beta.23**: the former
-> dual-protocol auto-detection (dot endpoints, raw payloads, `events.mux`/`events.host`,
-> `/api/respond`, no auth) is gone — one protocol path removed: **adapter −283 lines /
-> dsh −59 / main −21 / host −8**, plus the whole "simulated legacy DSH" smoke script.
-> **DSH ≥ v0.1.5 is now required.** If the bridge cannot reach DSH it logs a clear
-> message in `bridge.log`:
-> "v2 协议握手失败：请确认 DSH 正在运行（dsh web）；本插件版本已不再支持旧版 DSH（≤0.1.5-rc.6）".
-
-Self-check scripts: `node scripts/smoke-dsh-v2.mjs` (full pipeline against a simulated new DSH),
-`node scripts/probe-real-dsh.mjs` (read-only verification against a running real DSH; requires
-having logged into the web panel once in this browser to generate the signing secret),
-`node scripts/archive-session.mjs --list | --newest-idle` (safely clean idle sessions; refuses to
-archive live ones by default), `node scripts/unarchive-session.mjs <id>` and
-`node scripts/probe-session-archive.mjs <id>` (DSH has **no** unarchive API: the archive set lives
-in the host's memory, so editing the state file only takes effect after a DSH restart — see
-[docs/dsh-session-archive.md](https://github.com/zdx8637-gitdog/dshmobile/blob/main/docs/dsh-session-archive.md)).
+Self-check scripts: `node scripts/smoke-dsh-v2.mjs` (simulated DSH 0.4 pipeline), `node scripts/test-multi-agent-files.mjs`, `node scripts/probe-real-dsh.mjs` (read-only probe against a running DSH), `node scripts/archive-session.mjs --list | --newest-idle` (safe idle-session cleanup; refuses active sessions by default).
 
 ## Single-instance protection (against two bridges kicking each other)
 
@@ -186,8 +133,8 @@ Lets an agent delegate tasks to agents on your other computers and get the resul
 |---|---|
 | `computers_list` | Devices of this account with online status |
 | `sessions_list(computer, limit?)` | Conversations of one computer (id, title, **cwd**, running) |
-| `agent_run(computer, prompt, images?, sessionId?/cwd?, permission?, model?, reasoningEffort?, idemKey?, softTimeoutMs?, depth?, chain?)` | Start a **DSH background job** that dispatches the prompt and collects the final answer; read it with the built-in `job_output` |
-| `agent_steer(computer, sessionId, prompt, images?)` | **Steer** the remote conversation: insert an extra prompt at the agent's next step (DSH steer) without cancelling its current turn. Use it to add requirements after `agent_run`; the target `sessionId` comes from that call |
+| `agent_run(computer, prompt, images?, files?, sessionId?/cwd?, permission?, model?, reasoningEffort?, idemKey?, softTimeoutMs?, depth?, chain?)` | Start a **DSH background job** that dispatches the prompt and collects the final answer; read it with the built-in `job_output` |
+| `agent_steer(computer, sessionId, prompt, images?, files?)` | **Steer** the remote conversation: insert an extra prompt at the agent's next step (DSH steer) without cancelling its current turn. Use it to add requirements after `agent_run`; the target `sessionId` comes from that call |
 | `remote_jobs(computer, sessionId)` | Background jobs of that conversation (needs the **updated bridge** on that computer) |
 | `remote_job_output(computer, sessionId, jobId, offset?)` | Retained output of one remote job |
 | `remote_job_kill(computer, sessionId, jobId, reason?)` | Kill one remote job |
@@ -204,16 +151,15 @@ Lets an agent delegate tasks to agents on your other computers and get the resul
   as DSH background jobs (they keep running after the conversation closes) and
   remote execution follows the same sandbox and approval policy as local tools.
 - `idemKey` makes retries safe: the same key returns the existing job.
-- `agent_run` `images`: attach local images to the remote conversation (up to 5; ≤8 MB each; ≤9 MB total; PNG / JPEG / WebP / GIF) as native image blocks. `permission` / `model` / `reasoningEffort` configure the remote session before dispatch. Images only — ordinary file attachments are not supported yet.
+- `agent_run` `images` / `files`: `images` attaches local images to the remote conversation (up to 5; ≤8 MB each; ≤9 MB total; PNG / JPEG / WebP / GIF) as native image blocks; `files` attaches local ordinary files (up to 5; **total ≤10 MiB per call**, sharing a 10 MiB budget with `images`). Files enter the native DSH 0.4 attachment store on the target via `fileUploads/upload` and are merged into the same prompt. `permission` / `model` / `reasoningEffort` configure the remote session before dispatch.
 - `agent_steer` uses the DSH steer semantics (`sessions.steer` → `session/prompt mode:"steer"`):
   the remote agent sees the prompt at its next step; the current step is not interrupted.
   If the session is already idle the steer wakes it. Images are accepted in the same shape
   and limits as `agent_run` (up to 5; ≤8 MB each, ≤9 MB total).
 - Guards: chain `depth` ≤ 3, a target already present in `chain` is refused,
   at most 2 active `remote-agent` jobs per conversation.
-- Old bridges (DSH ≤ 0.2.1 era) still work for `computers_list`,
-  `sessions_list` and `agent_run`; only the `remote_job_*` tools need the
-  updated bridge on the target machine.
+- Cross-machine tools require DSH 0.4.0-rc.1 + plugin 1.3.0 on both computers;
+  old bridges are no longer compatible.
 
 ## License
 

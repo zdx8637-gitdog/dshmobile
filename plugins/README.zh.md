@@ -3,7 +3,7 @@
 [English version](./README.md) · [官网](https://www.deepseek-claudex.cn/dshmobile/)
 
 **开箱即用的手机远程桥接**：装一次即用，无需任何网络配置、无需本地补丁，
-重启 dsh 后左侧栏即出现常驻二维码面板（跨平台，DSH 升级免疫）。
+重启 DSH 后左侧栏即出现常驻二维码面板（跨平台；当前适配 DSH 0.4.0-rc.1）。
 
 - **常驻二维码**（Web 左侧栏底部箭头弹窗）：与登录态无关，永远可扫——
   · 电脑已登录 → 手机（哪怕未登录）扫码直接登录同账号；
@@ -15,88 +15,50 @@
 
 ## 安装
 
-**先选方式**：DSH **桌面版 0.2.0 及以上** → 用 §A（GUI，推荐）；旧版 `dsh web`（**0.1.7**）→ 用 §B（CLI）。
-两种方式装的是同一个包：`@zdx8637/dshmobile-bridge`（当前版本 **1.2.3**）。
+**需要 DSH 桌面版 0.4.0-rc.1（0.4.0 系列）。** 插件 1.3.0 起只支持 DSH 0.4，不再兼容 0.3.x 及更早版本。
+当前版本：`@zdx8637/dshmobile-bridge` **1.3.0**。
 
-### A. DSH 0.2.0 桌面版：GUI 安装（推荐）
+### 升级或安装
 
 1. 打开 DSH 桌面版 → 插件管理器 → 点 **「添加插件」**；
-2. 在输入框里粘贴**带精确版本号**的包名（输入框提示原文是「输入插件的包名、GitHub 仓库地址或
-   本地目录路径。」，GitHub 仓库地址与本地目录路径它同样接受）：
+2. 粘贴带精确版本号的包名：
 
    ```
-   @zdx8637/dshmobile-bridge@1.2.3
+   @zdx8637/dshmobile-bridge@1.3.0
    ```
 
-3. 右侧 **「安装源」** 按网络情况选 `npm 官方源` 或 `中国大陆镜像源`；
-4. 点安装；
-5. **重启 DSH**（宿主需要重新加载插件才会生效）；
-6. 打开面板：Web 左侧栏底部出现 ▶ 箭头，点开即配置面板。
+3. 右侧 **「安装源」** 按网络情况选 `npm 官方源` 或 `中国大陆镜像源`，点安装；
+4. **重启 DSH**（宿主需要重新加载插件才会生效）；
+5. Web 左侧栏底部出现 ▶ 箭头，点开即插件面板。
 
-> ⚠️ **务必带上精确版本号**（如 `@zdx8637/dshmobile-bridge@1.2.3`）。
-> profile 目录里有 `pnpm-lock.yaml`，只写包名重装时锁文件可能把版本钉回旧的
-> （实测：线上已经发到 1.0.2，重装后却仍然是 1.0.0）。
+> ⚠️ **从旧版（插件 1.2.3 / DSH 0.3.x）升级**：先在插件管理器卸载旧插件，再把 DSH 升到 0.4.0-rc.1，装插件 1.3.0。旧版 API 已移除，不提供旧版本兼容。
+> ⚠️ **务必带上精确版本号**；插件没有自动更新。升级 = 在插件管理器里先卸载旧版，再安装新版包名。
 
-> ⚠️ **没有自动更新。** 弹窗原文：「插件安装后，暂不支持自动更新。若需升级，请先卸载再安装新版」。
-> 升级 = 先在插件管理器里**卸载**，再按上面的步骤装上带新版本号的包名。
+### 手机 App
 
-### B. DSH 0.1.7（旧版：`dsh web` + CLI）：CLI 安装
+扫描面板二维码 → [官网](https://www.deepseek-claudex.cn/dshmobile/) → 下载 Android App（当前 **1.0.11**，Android 8.0+）。
 
-```sh
-npx -y @deepseek-ai/dsh plugin --profile web add @zdx8637/dshmobile-bridge@latest
-# 重启 dsh 后，Web 左侧栏底部出现 ▶ 箭头，点开即配置面板
-```
+## 面板通道
 
-前置：本机需要 `pnpm`（`dsh plugin` 子命令依赖它；`corepack enable` 或
-`npm i -g pnpm`）。
-
-> 仅限旧版：`@deepseek-ai/dsh` 的 npm `latest` 指向 0.1.7 的 CLI，所以这条命令拿到的是
-> 0.1.7 的 `dsh plugin`。**0.2.0 及以上请改用上面的 §A（GUI）**，CLI 不是 0.2.0 的安装路径。
-
-手机 App：扫描面板二维码 → 落地页下载 APK（或从
-[发布页](https://github.com/zdx8637-gitdog/dshmobile/releases)获取）。
-
-## 免补丁：面板走官方通道，旧 HTTP 通道保留兜底
-
-DSH 0.1.0-rc.6 默认不向浏览器暴露第三方 settings 命名空间（上游标注为
-deferred work）。本插件**不依赖该通道**：面板与宿主优先走**官方连接服务的 RPC 通道**
-（`ctx.connection.rpc`，通道名 `/dshmobile`，同源相对路径，不依赖页面 origin），
-探测不到该服务时自动退回 `127.0.0.1:17653` 的本地 HTTP（轮询状态 + 下发动作，
-CORS 回显请求方 origin）。两条通道共用同一份数据与同一批动作，因此
+面板优先走 **官方连接服务 RPC 通道**（`ctx.connection.rpc`，通道名 `/dshmobile`，同源相对路径），
+探测不到该服务时自动退回 `127.0.0.1:17653` 的本地 HTTP 兜底。两条通道共用同一份数据与同一批动作：
 
 - 装一次即用，**无需任何本地补丁**；
-- Windows/macOS/Linux 通用；
-- 桌面版（窗口 origin 为 `dsh-app://app`）与 `dsh web` 都能工作；
-- DSH 升级不受影响（历史版本 0.1.0-beta.3 及更早需要 `scripts/expose-settings-namespace.ps1` 补丁，已废弃）。
+- Windows / macOS / Linux 通用；
+- 桌面版（`dsh-app://app`）与 `dsh web` 都能工作。
 
-## DSH 版本要求（只支持 v0.1.5+）
+## DSH 0.4 适配
 
-v0.1.5 起 DSH 给本地 Web 服务加了浏览器会话鉴权（`dsh web` 打印的 URL 里带
-进程级 launch token → 浏览器换会话 Cookie，`/api` 全部请求校验），并把 RPC
-协议升级为 Typert 端点（`session/list`、`{args}` 载荷、`/api/remote.mux`
-流复用、`$events` 审批/提问瀑布）。插件 0.1.0-beta.17 起适配该协议：
+插件 1.3.0 只走 DSH 0.4 的接口，不再保留旧 API 回退：
 
-- host 半边经 `ctx.connection.authenticatedUrl()` 取 launch token 交给桥子进程；
-- 桥一次性换 Cookie（HMAC 签名、30 天有效），缓存于状态目录、401 自动重铸，
-  所有 `/api` 请求与 WS 升级携带 Cookie；
-- 会话/工作区/命令端点映射到新协议，事件流走 `/api/remote.mux` 的
-  `session/follow` + `workspace/follow` + `session/control`，审批/提问走
-  `$events` + `$events/result`。
+- host 半边通过 `webserver/entry-url` 事件取 launch token（旧的 `connection.authenticatedUrl` 分支已删）；
+- 会话历史与附件元数据读取用 `session/events`（已删除的 `session/page` 不再调用）；
+- 模型目录只调 `models/catalog`（旧 `session/modelCatalog` 回退已删）；
+- `workspace/follow` 消费 DSH 0.4 的 `environments` / `pinnedSessionIds` 及 `replace`、`environment`、`environmentRemoved` 帧，但不改变给 App 的 `workspace.list` 响应形状。
 
-> ⚠️ **自 0.1.0-beta.23 起不再支持旧版 DSH（≤ v0.1.0-rc.6）**：原先的"双协议自适应"
-> （legacy：点号端点、裸 payload、`events.mux`/`events.host`、`/api/respond`、无鉴权直连）
-> 已整体删除，协议面只留一条：**adapter −283 行 / dsh −59 / main −21 / host −8**，
-> 另删掉整条"仿旧版 DSH"的 smoke 脚本。请确保 **DSH ≥ v0.1.5**；
-> 若桥连不上 DSH，会在 `bridge.log` 给出明确提示：
-> 「v2 协议握手失败：请确认 DSH 正在运行（dsh web）；本插件版本已不再支持旧版 DSH（≤0.1.5-rc.6）」。
-
-自检脚本：`node scripts/smoke-dsh-v2.mjs`（仿新版 DSH 全链路）、
-`node scripts/probe-real-dsh.mjs`（对运行中真实 DSH 只读验证，需本机浏览器
-已登录过一次 Web 面板以生成签名密钥）、
-`node scripts/archive-session.mjs --list | --newest-idle`（安全清理闲置会话；默认**拒绝**归档活跃会话）、
-`node scripts/unarchive-session.mjs <id>` 与 `node scripts/probe-session-archive.mjs <id>`
-（DSH 没有"取消归档"接口：归档集合在宿主内存里，改状态文件后需重启 DSH 才生效——细节与检查清单见
-[docs/dsh-session-archive.md](https://github.com/zdx8637-gitdog/dshmobile/blob/main/docs/dsh-session-archive.md)）。
+自检脚本：`node scripts/smoke-dsh-v2.mjs`（仿 DSH 0.4 全链路）、`node scripts/test-multi-agent-files.mjs`、
+`node scripts/probe-real-dsh.mjs`（对运行中真实 DSH 只读验证）、
+`node scripts/archive-session.mjs --list | --newest-idle`（安全清理闲置会话；默认拒绝归档活跃会话）。
 
 ## 单实例保护（防"两个桥互相顶替"）
 
@@ -157,8 +119,8 @@ node scripts/smoke-grant.mjs <u> <p>    # 手机授权模式冒烟
 |---|---|
 | `computers_list` | 本账号电脑与在线状态 |
 | `sessions_list(computer, limit?)` | 某台电脑的会话（含 **cwd**、运行状态） |
-| `agent_run(computer, prompt, images?, sessionId?/cwd?, permission?, model?, reasoningEffort?, idemKey?, softTimeoutMs?, depth?, chain?)` | 以 **DSH 后台 job** 形式派活并收集最终回复；用内建 `job_output` 读取 |
-| `agent_steer(computer, sessionId, prompt, images?)` | 给远端会话**插队引导**一条 prompt（DSH steer）：远端在下一步收到，不取消当前回合。用于 `agent_run` 之后追加/变更要求；`sessionId` 来自该次调用 |
+| `agent_run(computer, prompt, images?, files?, sessionId?/cwd?, permission?, model?, reasoningEffort?, idemKey?, softTimeoutMs?, depth?, chain?)` | 以 **DSH 后台 job** 形式派活并收集最终回复；用内建 `job_output` 读取 |
+| `agent_steer(computer, sessionId, prompt, images?, files?)` | 给远端会话**插队引导**一条 prompt（DSH steer）：远端在下一步收到，不取消当前回合。用于 `agent_run` 之后追加/变更要求；`sessionId` 来自该次调用 |
 | `remote_jobs(computer, sessionId)` | 远端会话的后台任务（需目标机为新版桥） |
 | `remote_job_output(computer, sessionId, jobId, offset?)` | 读远端任务输出 |
 | `remote_job_kill(computer, sessionId, jobId, reason?)` | 终止远端任务 |
@@ -169,12 +131,12 @@ node scripts/smoke-grant.mjs <u> <p>    # 手机授权模式冒烟
 - 原生集成：这组工具属于 DSH 原生工具系统，任务以 DSH 后台 job 运行（关掉对话也会继续），远端执行同样受沙盒与审批策略约束。
 - **软超时**（默认 30 分钟）：任务继续跑，主 Agent 收到提醒后自行决定继续等待或 `job_kill`。
 - `idemKey` 幂等：同 key 复用同一任务，避免重复派发。
-- `agent_run` 的 `images`：给远端会话附上本地图片（最多 5 张；单张 ≤8 MB，合计 ≤9 MB；PNG / JPEG / WebP / GIF），作为原生 image 块。`permission` / `model` / `reasoningEffort` 可在派发前设置远端会话；当前只支持图片，普通文件暂不支持。
+- `agent_run` 的 `images` / `files`：`images` 给远端会话附上本地图片（最多 5 张；单张 ≤8 MB，合计 ≤9 MB；PNG / JPEG / WebP / GIF），作为原生 image 块；`files` 附上本地普通文件（最多 5 个，**单次调用合计 ≤10 MiB**，并与 `images` 共用 10 MiB 总预算）。文件在目标机通过 DSH 0.4 的 `fileUploads/upload` 进入原生附件库，并入同一条 prompt。`permission` / `model` / `reasoningEffort` 可在派发前设置远端会话。
 - `agent_steer` 走 DSH 的 steer 语义（`sessions.steer` → `session/prompt mode:"steer"`）：
   远端 Agent 在下一步看到这条 prompt，当前这一步不会被打断；会话已空闲时会唤醒它。
-  `images` 的形状与上限和 `agent_run` 相同（最多 5 张；单张 ≤8 MB，合计 ≤9 MB）。
+  `images` 的形状与上限和 `agent_run` 相同（最多 5 张；单张 ≤8 MB，合计 ≤9 MB）；`files` 同样可用（最多 5 个，合计 ≤10 MiB，和 `images` 共用预算）。
 - 护栏：链式 `depth` ≤ 3、`chain` 命中目标即拒绝、每会话最多 2 个 `remote-agent` 任务。
-- 老桥（DSH ≤ 0.2.1）仍支持 `computers_list` / `sessions_list` / `agent_run`；仅 `remote_job_*` 需要目标机升级桥。
+- 跨机工具要求两端都运行 DSH 0.4.0-rc.1 + 插件 1.3.0；旧桥不再兼容。
 
 ## License
 

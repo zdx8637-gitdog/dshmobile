@@ -1,5 +1,6 @@
-// smoke-host-token.mjs：模拟 DSH 启动链（fake ctx + connection 服务注入），
-// 验证 host 半边：inject 注册、authenticatedUrl 取 token、env 端口回退、重复注入不崩溃。
+// smoke-host-token.mjs：模拟 DSH 0.4 启动链（fake ctx + webServer.inject + webserver/entry-url 事件），
+// 验证 host 半边：inject 注册、从 entry-url 取 launch token、端口记忆、重复注入不崩溃。
+// DSH 0.4 起旧的 connection.authenticatedUrl 已移除；本测试断言它不再被调用。
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -14,11 +15,19 @@ writeFileSync(join(stateDir, "panel.json"), JSON.stringify({ relayUrl: "http://1
 const { apply } = await import("../lib/index.js");
 
 let capturedCb = null;
-const authCalls = [];
+let tokenSeq = 0;
+let oldAuthCalls = 0;
+const emitted = [];
 const fakeCtx = {
   inject(services, cb) {
-    // 1.0.7 起 host 半边同时注入 connection + webServer（端口与 RPC 通道都要 webServer）
     if (JSON.stringify(services) === JSON.stringify(["connection", "webServer"])) capturedCb = cb;
+  },
+  on() { /* 全局 entry-url 监听器（applyToken 另有主动 emit 路径，测试走主动 emit） */ },
+  emit(subject, name, base, entries) {
+    if (name === "webserver/entry-url" && Array.isArray(entries)) {
+      emitted.push({ subject, base });
+      entries.push({ label: "fake-web", url: `${base}?token=TOKEN_${++tokenSeq}` });
+    }
   },
 };
 
@@ -31,33 +40,29 @@ const check = (n, c, e = "") => {
   else { failures += 1; console.log("  FAIL", n, e); }
 };
 
-check("ctx.inject 注册 connection 回调", typeof capturedCb === "function");
+check("ctx.inject 注册 connection+webServer 回调", typeof capturedCb === "function");
 
-// 模拟 DSH 启动完成 → connection 服务就绪
+// 模拟 DSH 0.4 启动完成 → webServer 服务就绪（没有 authenticatedUrl）
 capturedCb({
   webServer: { port: 17998 },
-  connection: { authenticatedUrl(base) { authCalls.push(base); return `${base}?token=REALTOKEN`; } },
+  connection: { authenticatedUrl() { oldAuthCalls++; return "http://127.0.0.1:17998?token=OLD_BAD"; } },
 });
 await new Promise((r) => setTimeout(r, 100));
-check("authenticatedUrl 用 DSHMOBILE_DSH_URL 调用", authCalls.length === 1 && authCalls[0] === "http://127.0.0.1:17998", JSON.stringify(authCalls));
+check("通过 webserver/entry-url 取 token（不调用旧 authenticatedUrl）", emitted.length === 1 && oldAuthCalls === 0, JSON.stringify({ emitted: emitted.length, oldAuthCalls }));
+check("entry-url 使用 DSHMOBILE_DSH_URL 的 base", emitted[0]?.base === "http://127.0.0.1:17998", JSON.stringify(emitted[0]));
 
-// 第二次注入（连接重载场景）不崩溃
-capturedCb({
-  webServer: { port: 17998 },
-  connection: { authenticatedUrl(base) { authCalls.push(base); return `${base}?token=REALTOKEN2`; } },
-});
-check("重复注入不崩溃", authCalls.length === 2);
+// 第二次注入（连接重载场景）不崩溃，且再次拿到新 token
+capturedCb({ webServer: { port: 17998 } });
+check("重复注入不崩溃并再次经 entry-url 取 token", emitted.length === 2, JSON.stringify(emitted));
 
-// 无 env 覆盖时沿用注入回调学到的 webServer 端口（1.0.7 起不猜 3080，端口只从 webServer.port 来）
+// 无 env 覆盖时沿用注入回调学到的 webServer 端口
 delete process.env.DSHMOBILE_DSH_URL;
-capturedCb({
-  connection: { authenticatedUrl(base) { authCalls.push(base); return `${base}?token=T3`; } },
-});
-check("端口记忆：无 env 时沿用上次端口", authCalls[2] === "http://127.0.0.1:17998", JSON.stringify(authCalls[2]));
+capturedCb({ webServer: { port: 17998 } });
+check("端口记忆：无 env 时沿用上次端口", emitted[2]?.base === "http://127.0.0.1:17998", JSON.stringify(emitted[2]));
 
 dispose();
 const hostLogText = readFileSync(join(stateDir, "host.log"), "utf8");
-check("host.log 已落盘（apply 完成 + token 获取记录）", hostLogText.includes("plugin applied") && hostLogText.includes("token[inject-cb]: acquired"), hostLogText.split("\n").slice(0, 4).join(" | "));
+check("host.log 已落盘并记录 entry-url token", hostLogText.includes("plugin applied") && hostLogText.includes("acquired via webserver/entry-url"), hostLogText.split("\n").slice(0, 4).join(" | "));
 rmSync(stateDir, { recursive: true, force: true });
 console.log(failures === 0 ? "ALL PASS" : `${failures} FAILURES`);
 process.exit(failures === 0 ? 0 : 1);

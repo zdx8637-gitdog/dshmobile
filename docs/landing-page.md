@@ -179,3 +179,12 @@ ALL PASS
 - 已部署线上 + 镜像；preview 22 项、download-flow 12 项、pair-inline 6 组、verify-qr 全过。
 
 
+
+---
+
+## 8. 2026-12-27 升级 DSH 0.4.0-rc.1（插件 1.3.0 / DSH 0.4-only / files ≤10 MiB）
+
+- DSH 从 0.3.0-rc.4 升级到 0.4.0-rc.1；插件从 1.2.3 → **1.3.0**（`engines.dsh: ^0.4.0-rc.1`）。
+- 插件放弃旧 DSH API 兼容：`session/page` → `session/events`；模型目录只走 `models/catalog`；token 只走 `webserver/entry-url`；补齐 0.4 `workspace/follow` 环境 / pinned / replace 帧。
+- 新增 Superagent `files`（`agent_run` / `agent_steer`）：最多 5 个，单次合计 ≤10 MiB，与 images 共用 10 MiB；走 DSH 0.4 `fileUploads/upload` 原生附件。
+- 页面文案：插件 1.2.3→1.3.0、DSH 0.3.0→0.4.0-rc.1、Superagent 文件传输；去掉旧版 0.1.7 CLI 安装提示。

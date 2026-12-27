@@ -79,18 +79,18 @@ check("server-response ok:true", list.body?.type === "server-response" && list.b
 const items = list.body?.result?.value?.items ?? [];
 console.log(`    会话数 = ${items.length}`, items.slice(0, 3).map((s) => `${s.sessionId}(cwd=${s.cwd ?? "-"},title=${s.projections?.values?.title ?? "-"})`).join(" | "));
 
-console.log("[3] POST /api/session/modelCatalog");
-const cat = await unary("session/modelCatalog", {});
+console.log("[3] POST /api/models/catalog");
+const cat = await unary("models/catalog", {});
 check("modelCatalog ok", cat.body?.result?.ok === true, JSON.stringify(cat.body?.result?.error ?? cat.body).slice(0, 200));
 console.log(`    default=${cat.body?.result?.value?.default?.provider}/${cat.body?.result?.value?.default?.model}, groups=${cat.body?.result?.value?.groups?.length ?? 0}`);
 
-console.log("[4] 真实会话 session/page（throughSeq=-1 空页 vs cursor 真实游标）");
+console.log("[4] 真实会话 session/events（throughSeq=-1 空页 vs cursor 真实游标）");
 if (items.length > 0) {
   const sid = items[0].sessionId;
-  const empty = await unary("session/page", { request: { address: { kind: "session", sessionId: sid }, throughSeq: -1, maxMessages: 10 } });
+  const empty = await unary("session/events", { request: { address: { kind: "session", sessionId: sid }, throughSeq: -1, maxMessages: 10 } });
   console.log(`    throughSeq=-1 → records=${empty.body?.result?.value?.records?.length ?? "-"}`);
   // 从 follow 流拿 cursor 需要 WS；这里直接用一个足够大的假游标验证错误语义即可——真正路径桥已用 follow cursor。
-  const big = await unary("session/page", { request: { address: { kind: "session", sessionId: sid }, throughSeq: 999999999, maxMessages: 10 } });
+  const big = await unary("session/events", { request: { address: { kind: "session", sessionId: sid }, throughSeq: 999999999, maxMessages: 10 } });
   console.log(`    throughSeq=999999999 → ${big.body?.result?.ok === false ? `错误码=${big.body.result.error?.code}` : `records=${big.body?.result?.value?.records?.length}`}`);
 }
 
@@ -143,7 +143,7 @@ if (target) {
   const snap = streamItems.follow.get(target.sessionId);
   check("session/follow snapshot cursor", Number.isInteger(snap?.cursor), `cursor=${snap?.cursor}`);
   if (Number.isInteger(snap?.cursor)) {
-    const page = await unary("session/page", { request: { address: { kind: "session", sessionId: target.sessionId }, throughSeq: snap.cursor, maxMessages: 10 } });
+    const page = await unary("session/events", { request: { address: { kind: "session", sessionId: target.sessionId }, throughSeq: snap.cursor, maxMessages: 10 } });
     check("真实 cursor → page 返回记录", page.body?.result?.ok === true && (page.body.result.value?.records?.length ?? 0) > 0, `records=${page.body?.result?.value?.records?.length ?? "-"}`);
     console.log(`    最近 ${page.body?.result?.value?.records?.length ?? 0} 条事件（含消息对齐切片）`);
   }

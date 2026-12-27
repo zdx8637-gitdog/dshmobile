@@ -1,7 +1,7 @@
 // verify-history-projection.mjs：用**真实 DSH** + 桥的真实投影函数，验证 B1/B2 是否生效。
 //   B1：assistant/message 的 reasoning 块被剥离
 //   B2：tool/result 内层文本被截断 + 带 toolSummary 摘要 + toolResult.full 能取回全文
-// 与 smoke 的区别：不 mock DSH、不 mock 数据，直接吃真实 session/page 的记录。
+// 与 smoke 的区别：不 mock DSH、不 mock 数据，直接吃真实 session/events 的记录。
 // 只读：不创建会话、不写状态目录（复用桥已缓存的 Cookie）、不经 relay/E2EE。
 //
 // 用法: node scripts/verify-history-projection.mjs [sessionId]
@@ -86,7 +86,7 @@ const wireBytes = Buffer.byteLength(JSON.stringify(res.payload.data));
 
 // 同一游标下的原始记录（未投影）用于对比
 const cursor = adapter.sessionFollows.get(sessionId)?.cursor ?? -1;
-const raw = await dsh.unary("session/page", { request: { address: { kind: "session", sessionId }, throughSeq: cursor, maxMessages: MAX } }, { timeoutMs: 60000 });
+const raw = await dsh.unary("session/events", { request: { address: { kind: "session", sessionId }, throughSeq: cursor, maxMessages: MAX } }, { timeoutMs: 60000 });
 const rawRecords = (raw.value?.records ?? []).filter((r) => r?.type === "event" && r.event);
 const rawEvents = rawRecords.map((r) => r.event);
 // 只比"事件本体"字节（剔除 {event,seq} 包装与 projections，才是同口径）

@@ -10,7 +10,7 @@ Use your local DeepSeek Harness (DSH) from your phone: devices → session tree 
 
 > **Official website: <https://www.deepseek-claudex.cn/dshmobile/>** — download the Android client, see screenshots and read the FAQ.
 
-**Current versions**: plugin **1.2.3** · Android App **1.0.11** (Android 8.0+) · DSH **0.3.0** supported (verified on 0.3.0-rc.4).
+**Current versions**: plugin **1.3.0** · Android App **1.0.11** (Android 8.0+) · DSH **0.4.0-rc.1** supported.
 
 > **Beta accounts**: self-registration is closed. To get an account, open the [“Get an account” section on the website](https://www.deepseek-claudex.cn/dshmobile/#register) and scan the QR code to contact the administrator (mention “DSH Mobile 申请”). Existing accounts can log in directly.
 
@@ -19,25 +19,26 @@ Use your local DeepSeek Harness (DSH) from your phone: devices → session tree 
 - **Native Android app**: devices and session tree, streaming chat, tool calls and results, syntax highlighting, model and reasoning-effort switching, permissions, queued messages, approval/question responses, file browsing, images and voice input.
 - **Always-available QR panel**: opened from the bottom of the DSH Web sidebar; login, phone authorization and device pairing all work by scanning. Light, dark and system themes.
 - **Multiple computers**: see the online state, sessions and subagent trees of every computer under one account.
-- **Superagent Harness**: let an Agent delegate work across computers — `agent_run`, `agent_steer`, `agent_run images`, plus `remote_jobs` / `remote_job_output` / `remote_job_kill`. These are native DSH tools and remain subject to the sandbox and approval policy.
+- **Superagent Harness**: let an Agent delegate work across computers — `agent_run`, `agent_steer`, image and file attachments (`files`, total ≤10 MiB) for `agent_run`, plus `remote_jobs` / `remote_job_output` / `remote_job_kill`. These are native DSH tools and remain subject to the sandbox and approval policy.
 - Automatic reconnection and incremental context sync.
 
 ## Quick start
 
 ### 1. Computer: install the DSH plugin
 
-Requires **DSH desktop 0.3.0** (verified on 0.3.0-rc.4).
+Requires **DSH desktop 0.4.0-rc.1**. Plugin 1.3.0 supports DSH 0.4 only — 0.3.x and older are no longer compatible.
 
 1. Open DSH → plugin manager → **「添加插件」** (Add plugin).
 2. Paste the package name with an exact version:
 
    ```
-   @zdx8637/dshmobile-bridge@1.2.3
+   @zdx8637/dshmobile-bridge@1.3.0
    ```
 
 3. Pick an **install source** (official npm registry or the Mainland-China mirror) and install.
 4. **Restart DSH**. A ▶ arrow appears at the bottom of the Web sidebar; click it to open the plugin panel.
 
+> ⚠️ **Upgrading from an old release**: uninstall the old plugin, upgrade DSH to 0.4.0-rc.1, then install plugin 1.3.0.
 > ⚠️ **Always pin the exact version.** Plugins do not auto-update: uninstall the old version first, then install the new package name.
 
 ### 2. Phone: install the Android app
@@ -63,9 +64,8 @@ Android App ──WSS──▶ Cloud Relay ──WSS──▶ Computer Bridge (D
 
 | DSH version | Status |
 | :-- | :-- |
-| **0.3.0 line** (verified on 0.3.0-rc.4; rc.5 is a compatible fix) | ✅ Recommended |
-| 0.2.x | ⚠️ Legacy interface fallback kept; works, but new features target 0.3.0 |
-| **0.4.0-alpha.1** | ⏳ Not yet compatible (upstream removed `session/page` and other APIs). Stay on 0.3.0 for now. |
+| **0.4.0-rc.1** (0.4.0 line, npm `next` tag) | ✅ Supported |
+| 0.3.x and older | ❌ No longer compatible (plugin 1.3.0 removed the old API fallbacks) |
 
 ## Docs & directories
 

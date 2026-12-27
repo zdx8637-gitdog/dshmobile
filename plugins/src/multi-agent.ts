@@ -59,7 +59,11 @@ const IMAGE_MIME_SNIFFERS: Array<{ mime: string; match: (b: Buffer) => boolean }
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 const MAX_IMAGES_TOTAL_BYTES = 9 * 1024 * 1024;
 const MAX_IMAGES_COUNT = 5;
-const IMAGE_RPC_TIMEOUT_MS = 90_000;
+const MAX_FILES_COUNT = 5;
+const MAX_FILES_TOTAL_BYTES = 10 * 1024 * 1024;
+/** files 与 images 共用同一调用预算，保证 base64 JSON 不越过 relay /devices 16 MiB 的请求体上限。 */
+const MAX_ATTACHMENTS_TOTAL_BYTES = 10 * 1024 * 1024;
+const ATTACHMENT_RPC_TIMEOUT_MS = 120_000;
 
 /** 按魔数识别图片类型（不信任文件名/扩展名）。 */
 function sniffImageMime(buf: Buffer): string | null {
@@ -116,6 +120,46 @@ function loadImageBlocks(images: unknown): Array<{ type: "image"; mediaType: str
     blocks.push({ type: "image", mediaType, data: bytes.toString("base64"), name });
   }
   return blocks;
+}
+
+/** 读取本机普通文件 → DSH 0.4 `fileUploads/upload` 的请求块（base64 + name）。
+ *  路径解析在调用方电脑上；只接受本地路径。每个文件由目标机桥上传到同一 Session 的附件库，
+ *  取得 receiptId 后再并入 session/prompt（见 bridge/adapter.js uploadPromptFiles）。 */
+type FileUploadPayload = { name: string; data: string; bytes: number };
+function loadFileUploads(files: unknown): FileUploadPayload[] {
+  if (files === undefined || files === null) return [];
+  const list = Array.isArray(files) ? files : [files];
+  if (list.length === 0) return [];
+  if (list.length > MAX_FILES_COUNT) throw new Error(`too many files: ${list.length} (max ${MAX_FILES_COUNT})`);
+  const out: FileUploadPayload[] = [];
+  let total = 0;
+  for (let i = 0; i < list.length; i++) {
+    const raw = list[i];
+    if (typeof raw !== "string" || !raw.trim()) {
+      throw new Error(`files[${i}] must be a non-empty local file path`);
+    }
+    const file = path.resolve(raw.trim());
+    let st;
+    try { st = statSync(file); } catch { throw new Error(`files[${i}]: file not found: ${file}`); }
+    if (!st.isFile()) throw new Error(`files[${i}]: not a file: ${file}`);
+    if (st.size === 0) throw new Error(`files[${i}]: empty file: ${file}`);
+    total += st.size;
+    if (total > MAX_FILES_TOTAL_BYTES) {
+      throw new Error(`files total too large: ${total} bytes (max ${MAX_FILES_TOTAL_BYTES})`);
+    }
+    const bytes = readFileSync(file);
+    out.push({ name: path.basename(file), data: bytes.toString("base64"), bytes: bytes.length });
+  }
+  return out;
+}
+
+/** 一次调用所有附件（images + files）的原始字节；上限由调用方传入，默认两者共享 10 MiB。 */
+function checkAttachmentBudget(imageBlocks: Array<{ data: string }>, fileUploads: FileUploadPayload[]): void {
+  const imageBytes = imageBlocks.reduce((n, b) => n + Buffer.byteLength(b.data, "base64"), 0);
+  const fileBytes = fileUploads.reduce((n, f) => n + f.bytes, 0);
+  if (imageBytes + fileBytes > MAX_ATTACHMENTS_TOTAL_BYTES) {
+    throw new Error(`attachments total too large: ${imageBytes + fileBytes} bytes (max ${MAX_ATTACHMENTS_TOTAL_BYTES}); images and files share this budget`);
+  }
 }
 
 /** 带 refresh 的 JSON 请求：401 时用 refreshToken 换一次再重试。 */
@@ -467,7 +511,7 @@ export function installMultiAgent(ctx: any, deps: Deps): boolean {
       reg({
         name: "agent_run",
         description:
-          "Run a prompt on another computer of this account as a background job and collect that conversation's final answer. Supports attaching local images via `images`. Returns a jobId; when the job settles you get a completion notice — read the report with job_output.",
+          "Run a prompt on another computer of this account as a background job and collect that conversation's final answer. Supports attaching local images via `images` and local files via `files` (files ≤10 MiB; images+files shared ≤10 MiB budget). Returns a jobId; when the job settles you get a completion notice — read the report with job_output.",
         parameters: {
           type: "object",
           properties: {
@@ -478,6 +522,12 @@ export function installMultiAgent(ctx: any, deps: Deps): boolean {
               items: { type: "string" },
               description:
                 "Optional: images to attach to the prompt. Each item is a local file path on THIS computer (absolute recommended) or a data:image/...;base64,... URL. Formats: png/jpeg/webp/gif; up to 5 images, ≤8 MB each, ≤9 MB total. The remote session receives native image blocks (text+image in one prompt).",
+            },
+            files: {
+              type: "array",
+              items: { type: "string" },
+              description:
+                "Optional: up to 5 local files to attach to this prompt. Each item is a local file path on THIS computer (absolute recommended). The remote session receives native file attachments via DSH fileUploads. Total files ≤10 MiB; images + files together share the same 10 MiB budget. Use images for images; ordinary files only here.",
             },
             sessionId: { type: "string", description: "Reuse this conversation; omit to create a new one (cwd required)" },
             cwd: { type: "string", description: "Project folder for a new conversation" },
@@ -524,6 +574,8 @@ export function installMultiAgent(ctx: any, deps: Deps): boolean {
           if (!wanted || !prompt) throw new Error("computer and prompt are required");
           // 图片在本机（调用方）读取并编码；校验失败直接拒绝调用，不建会话/不派活
           const imageBlocks = loadImageBlocks(args?.images);
+          const fileUploads = loadFileUploads(args?.files);
+          checkAttachmentBudget(imageBlocks, fileUploads);
           const reuse = typeof args?.sessionId === "string" && args.sessionId.trim() ? args.sessionId.trim() : "";
           const cwd = typeof args?.cwd === "string" ? args.cwd.trim() : "";
           const permission = ["read-only", "workspace-write", "danger-full-access"].includes(String(args?.permission ?? ""))
@@ -593,6 +645,7 @@ export function installMultiAgent(ctx: any, deps: Deps): boolean {
                   reused: true,
                   computer: { deviceId, label: String(device.label ?? "") },
                   sessionId: null,
+                  files: fileUploads.length,
                 };
               }
               idem.delete(idemKey);
@@ -648,14 +701,20 @@ export function installMultiAgent(ctx: any, deps: Deps): boolean {
                     `\n\n[multi-agent] depth=${depth + 1} chain=${[...chainKeys, chainEntry].join(",")}` +
                     `\n（若你要继续派活给其它电脑，请把本行原样传给 agent_run 的 depth/chain 参数）`;
                   if (imageBlocks.length > 0) handle.append(`[images] ${imageBlocks.length} attached\n`);
+                  if (fileUploads.length > 0) {
+                    handle.append(`[files] ${fileUploads.length} attached: ${fileUploads.map((f) => f.name).join(", ")}\n`);
+                  }
                   await rpc(
                     deviceId,
                     "sessions.run",
                     {
                       sessionId: activeSid,
                       content: [...imageBlocks, { type: "text", text: prompt + marker }],
+                      ...(fileUploads.length > 0
+                        ? { files: fileUploads.map(({ name, data }) => ({ name, data })) }
+                        : {}),
                     },
-                    imageBlocks.length > 0 ? IMAGE_RPC_TIMEOUT_MS : 20_000,
+                    imageBlocks.length + fileUploads.length > 0 ? ATTACHMENT_RPC_TIMEOUT_MS : 20_000,
                   );
                   handle.append("[dispatch] accepted; waiting for turn to finish…\n");
 
@@ -830,6 +889,7 @@ export function installMultiAgent(ctx: any, deps: Deps): boolean {
             jobId,
             computer: { deviceId, label: String(device.label ?? "") },
             sessionId: knownSid || null,
+            files: fileUploads.length,
           };
         },
       });
@@ -837,7 +897,7 @@ export function installMultiAgent(ctx: any, deps: Deps): boolean {
       reg({
         name: "agent_steer",
         description:
-          "Steer a remote conversation: insert an additional prompt into a task you already dispatched with agent_run. The remote agent receives it at its next step as a DSH steering message, without cancelling the current turn. Use this when the user adds to or changes the requirements after dispatch — no new job is needed. Pass the target sessionId returned by agent_run (or found via sessions_list / job_output). If the session is already idle, the steer wakes it.",
+          "Steer a remote conversation: insert an additional prompt into a task you already dispatched with agent_run. The remote agent receives it at its next step as a DSH steering message, without cancelling the current turn. Supports attaching images and files. Use this when the user adds to or changes the requirements after dispatch — no new job is needed. Pass the target sessionId returned by agent_run (or found via sessions_list / job_output). If the session is already idle, the steer wakes it.",
         parameters: {
           type: "object",
           properties: {
@@ -850,6 +910,12 @@ export function installMultiAgent(ctx: any, deps: Deps): boolean {
               description:
                 "Optional: images to attach to the steering prompt. Each item is a local file path on THIS computer (absolute recommended) or a data:image/...;base64,... URL. Formats: png/jpeg/webp/gif; up to 5 images, ≤8 MB each, ≤9 MB total.",
             },
+            files: {
+              type: "array",
+              items: { type: "string" },
+              description:
+                "Optional: up to 5 local files to attach to the steering prompt. Each item is a local file path on THIS computer (absolute recommended). Uploaded as native file attachments on the target DSH session. Total files ≤10 MiB; images + files together share the same 10 MiB budget. Use images for images; ordinary files only here.",
+            },
           },
           required: ["computer", "sessionId", "prompt"],
         },
@@ -860,13 +926,21 @@ export function installMultiAgent(ctx: any, deps: Deps): boolean {
           const prompt = String(args?.prompt ?? "").trim();
           if (!wanted || !sessionId || !prompt) throw new Error("computer, sessionId and prompt are required");
           const imageBlocks = loadImageBlocks(args?.images);
+          const fileUploads = loadFileUploads(args?.files);
+          checkAttachmentBudget(imageBlocks, fileUploads);
           const device = await resolveComputerDevice(wanted);
           const deviceId = String(device.id ?? device.deviceId);
           const j = await rpc(
             deviceId,
             "sessions.steer",
-            { sessionId, content: [...imageBlocks, { type: "text", text: prompt }] },
-            imageBlocks.length > 0 ? IMAGE_RPC_TIMEOUT_MS : 20_000,
+            {
+              sessionId,
+              content: [...imageBlocks, { type: "text", text: prompt }],
+              ...(fileUploads.length > 0
+                ? { files: fileUploads.map(({ name, data }) => ({ name, data })) }
+                : {}),
+            },
+            imageBlocks.length + fileUploads.length > 0 ? ATTACHMENT_RPC_TIMEOUT_MS : 20_000,
           );
           const inner = unwrap(j);
           if (inner && typeof inner === "object" && inner.ok === false) {
@@ -879,6 +953,7 @@ export function installMultiAgent(ctx: any, deps: Deps): boolean {
             computer: { deviceId, label: String(device.label ?? "") },
             sessionId,
             images: imageBlocks.length,
+            files: fileUploads.length,
           };
         },
       });

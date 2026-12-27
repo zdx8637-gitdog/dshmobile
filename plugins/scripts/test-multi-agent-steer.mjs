@@ -67,7 +67,7 @@ try {
   // 1) text steer: correct RPC type, payload shape and result
   requests = []; rpcReply = null;
   const r1 = await tools.get('agent_steer').execute({ computer: 'B', sessionId: 'session-1', prompt: '  再加一个任务  ' });
-  assert.deepEqual(r1, { steered: true, computer: { deviceId: 'dev-b', label: 'B' }, sessionId: 'session-1', images: 0 });
+  assert.deepEqual(r1, { steered: true, computer: { deviceId: 'dev-b', label: 'B' }, sessionId: 'session-1', images: 0, files: 0 });
   assert.equal(requests.length, 1);
   assert.equal(requests[0].type, 'sessions.steer');
   assert.equal(requests[0].payload.sessionId, 'session-1');

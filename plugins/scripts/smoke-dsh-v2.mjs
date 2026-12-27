@@ -1,5 +1,5 @@
 // smoke-dsh-v2.mjs：仿新版 DSH（v0.1.5+）服务器，验证桥的鉴权 + unary + remote.mux 流 + 适配映射。
-// 覆盖：token→Cookie 换发/缓存/401 重铸、session/list、session/page(throughSeq)、$events 审批/提问应答、
+// 覆盖：token→Cookie 换发/缓存/401 重铸、session/list、session/events(throughSeq)、$events 审批/提问应答、
 //       workspace/follow 基线、session/follow 事件、session/control 队列、老版无鉴权直连。
 import { createServer } from "node:http";
 import { createHash, randomUUID } from "node:crypto";
@@ -105,7 +105,7 @@ const server = createServer((req, res) => {
             seen.listArgs = body.payload.args;
             return { items: [{ sessionId: "sess-1", updatedAt: Date.now(), running: false, blank: false, cwd: "D:\\p", projections: { values: { title: "测试会话" } } }] };
           }
-          case "session/page": {
+          case "session/events": {
             seen.pageArgs = body.payload.args;
             return {
               records: [
@@ -114,12 +114,12 @@ const server = createServer((req, res) => {
                 { type: "event", event: { type: "assistant/message", seq: 3, time: Date.now(), data: { message: { role: "assistant", content: [{ type: "reasoning", text: "r".repeat(300) }, { type: "text", text: "答案正文" }] } } } },
                 { type: "event", event: { type: "assistant/chunk", seq: 4, time: Date.now(), data: {} } },
                 // tool/result 用真实嵌套结构：content=[{type:'tool-result', toolCallId, content:[{type:'text'}]}]
-                { type: "event", event: { type: "tool/result", seq: 5, time: Date.now(), data: { message: { source: { kind: "tool", callId: "call-1" }, content: [{ type: "tool-result", toolCallId: "call-1", content: [{ type: "text", text: "y".repeat(600) }] }] } } } },
+                { type: "event", event: { type: "tool/result", seq: 5, time: Date.now(), data: { message: { source: { kind: "tool", callId: "call-1" }, content: [{ type: "tool-result", toolCallId: "call-1", content: [{ type: "text", text: "y".repeat(9000) }] }] } } } },
               ],
               hasMore: false,
             };
           }
-          case "session/modelCatalog":
+          case "models/catalog":
             return { default: { provider: "deepseek", model: "v4" }, routableProviders: ["deepseek"], groups: [], failures: [] };
           case "session/create": return { sessionId: "sess-new" };
           case "session/prompt": return { accepted: true };
@@ -306,7 +306,7 @@ try {
   // 只增字段：既有字段一个都不少
   check("sessions.list 既有字段未变（sessions/archived/completed/pending）", Array.isArray(r1?.payload?.data?.sessions) && Array.isArray(r1?.payload?.data?.archivedSessionIds) && Array.isArray(r1?.payload?.data?.completedSessionIds) && Array.isArray(r1?.payload?.data?.pendingSessionIds), JSON.stringify(Object.keys(r1?.payload?.data ?? {})));
 
-  console.log("[5] sessions.history → session/page（throughSeq=follow cursor）");
+  console.log("[5] sessions.history → session/events（throughSeq=follow cursor）");
   await adapter.handleRequest({ requestId: "r2", type: "sessions.history", payload: { sessionId: "sess-1" } });
   const r2 = relayResponses.find((r) => r.requestId === "r2");
   check("history ok", r2?.payload?.ok === true, JSON.stringify(r2?.payload));
@@ -318,13 +318,13 @@ try {
   // B2a：按真实嵌套结构截断内层文本
   const trEvent = (r2?.payload?.data?.events ?? []).find((e) => e.event.type === "tool/result")?.event;
   const trInner = trEvent?.data?.message?.content?.[0]?.content?.[0]?.text ?? "";
-  check("tool/result 内层文本截断 ≤510", trInner.length > 0 && trInner.length <= 510, `len=${trInner.length}`);
+  check("tool/result 内层文本截断 ≤8192+后缀", trInner.length > 8192 && trInner.length < 9000, `len=${trInner.length}`);
   // B2b：摘要字段（新 App 渲染用）
-  check("tool/result 带 toolSummary 摘要", trEvent?.data?.toolSummary?.truncated === true && trEvent.data.toolSummary.bytes === 600 && trEvent.data.toolSummary.preview?.length === 500, JSON.stringify(trEvent?.data?.toolSummary));
+  check("tool/result 带 toolSummary 摘要", trEvent?.data?.toolSummary?.truncated === true && trEvent.data.toolSummary.bytes === 9000 && trEvent.data.toolSummary.preview?.length === 8192, JSON.stringify(trEvent?.data?.toolSummary));
   // B2c：toolResult.full 按需取回全文（缓存命中）
   await adapter.handleRequest({ requestId: "r2f", type: "toolResult.full", payload: { sessionId: "sess-1", callId: "call-1" } });
   const r2f = relayResponses.find((r) => r.requestId === "r2f");
-  check("toolResult.full 命中缓存返回全文", r2f?.payload?.ok === true && r2f.payload.data?.text?.length === 600, `ok=${r2f?.payload?.ok} len=${r2f?.payload?.data?.text?.length}`);
+  check("toolResult.full 命中缓存返回全文", r2f?.payload?.ok === true && r2f.payload.data?.text?.length === 9000, `ok=${r2f?.payload?.ok} len=${r2f?.payload?.data?.text?.length}`);
   await adapter.handleRequest({ requestId: "r2g", type: "toolResult.full", payload: { sessionId: "sess-1", callId: "nope" } });
   check("toolResult.full 未命中回 not-cached", relayResponses.find((r) => r.requestId === "r2g")?.payload?.error?.code === "not-cached");
   check("projections 透传", r2?.payload?.data?.projections?.values?.title === "测试会话");
