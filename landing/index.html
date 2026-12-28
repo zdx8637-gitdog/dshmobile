@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<meta name="description" content="DSH Mobile — DeepSeek Harness 的 Android 远程客户端。电脑装一次插件，手机扫码即连；无需公网 IP、无需内网穿透。支持 DSH 0.4.0-rc.1 与 Superagent Harness：让 Agent 把任务派给账号下其它电脑上的 Agent，结果自动回传，也能给运行中的远端任务插队补一条新要求，或带上本地文件。" />
+<meta name="description" content="DSH Mobile — DeepSeek Harness 的 Android 远程客户端。电脑装一次插件，手机扫码即连；无需公网 IP、无需内网穿透。支持 DSH 0.4.0-rc.1 与 Superagent Harness：手机一次可发多张图片和多个文件；Agent 能把任务派给账号下其它电脑上的 Agent，结果自动回传，还能给运行中的远端任务插队补新要求，并携带多张图片、多个文件或图片+文件混合附件（单次合计 ≤10 MiB）。" />
 <title>DSH Mobile · 离开电脑，继续你的 Agent 工作</title>
 <link rel="icon" href="icon/favicon.ico" sizes="any" />
 <link rel="icon" type="image/svg+xml" href="icon/dsh-mobile-app.svg" />
@@ -347,11 +347,11 @@
           <span>开源 · MIT</span>
           <span>插件 1.3.1 · App 1.0.12</span>
         </div>
-        <a class="card" href="#shots" style="margin-top:18px;padding:14px 16px;display:flex;gap:12px;align-items:center;text-decoration:none;border:1px solid rgba(86,134,254,.55);background:linear-gradient(135deg,rgba(86,134,254,.18),rgba(86,134,254,.04));">
+        <a class="card" href="#superagent" style="margin-top:18px;padding:14px 16px;display:flex;gap:12px;align-items:center;text-decoration:none;border:1px solid rgba(86,134,254,.55);background:linear-gradient(135deg,rgba(86,134,254,.18),rgba(86,134,254,.04));">
           <span class="chip" style="margin:0;background:var(--blue-2);color:#fff;font-weight:700">NEW</span>
           <span style="line-height:1.45">
-            <b>v1.3.1 手机多附件</b><br />
-            <span style="color:var(--muted)">手机一次可选多张图片和多个文件，合并为同一条消息发出（单次合计 ≤10 MiB）→</span>
+            <b>v1.3.1 多附件：手机 + Superagent</b><br />
+            <span style="color:var(--muted)">手机一次可发多张图片和多个文件；Superagent 跨电脑也能带多图片、多文件或混合附件（单次合计 ≤10 MiB）→</span>
           </span>
         </a>
       </div>
@@ -500,13 +500,13 @@
       <div class="sec-head reveal">
         <span class="chip">Superagent Harness · 1.3.1</span>
         <h2>Agent 调度 Agent，<span class="hl">跨电脑协同</span></h2>
-        <p class="sec-sub">笔记本性能不够？让它直接把重活派给家里的台式机。派发、等待、拿回结果全自动完成，不用配 SSH，也不用搞内网穿透。</p>
+        <p class="sec-sub">笔记本性能不够？让它直接把重活派给家里的台式机，还能把多张图片、多个文件或者图片+文件混合附件一起带过去。派发、等待、拿回结果全自动完成，不用配 SSH，也不用搞内网穿透。</p>
       </div>
 
       <div class="card case reveal">
         <div>
           <div class="k">Cross-machine</div>
-          <h3>自动派活，干完汇报</h3>
+          <h3>自动派活，干完汇报，还能带图片和文件</h3>
           <p>
             主 Agent 通过 <code>agent_run</code> 就能唤醒另一台电脑上的会话干活（可指定项目目录）。任务在后台静默运行，哪怕关掉当前对话也不会中断；
             做完后自动通知主 Agent 验收结果，遇到网络波动也不会轻易报错中断。
@@ -516,9 +516,13 @@
             所有远程操作依然受沙盒和审批机制保护，安全可控。
           </p>
           <p>
-            图片也能一起带到远端（<code>agent_run</code> 的 <code>images</code>，最多 5 张），还能附上本地文件（<code>files</code>，最多 5 个，合计 ≤10 MiB，与图片共用 10 MiB 预算）；远端任务正在跑时，主 Agent 可以用
-            <code>agent_steer</code> 插队一条新要求——下一步生效，不用等这一轮结束。
+            附件也能一起带到远端：<code>agent_run</code> 支持一次最多 5 张图片（<code>images</code>）、最多 5 个文件（<code>files</code>），也可以图片和文件混合发送——单次合计 ≤10 MiB，图片与文件共用预算。图片直接给远端模型看，普通文件作为 DSH 原生附件读取。远端任务正在跑时，主 Agent 可以用 <code>agent_steer</code> 插队一条新要求——下一步生效，不用等这一轮结束。
           </p>
+          <ul class="reg-points" style="margin-top:14px">
+            <li><b>多图片</b>：一次最多 5 张，远端模型逐张可见</li>
+            <li><b>多文件</b>：一次最多 5 个（txt / md / json / csv 等通用文件），远端 Agent 可直接读取</li>
+            <li><b>混合发送</b>：图片 + 文件同批提交；单次合计 ≤10 MiB，共用同一份预算</li>
+          </ul>
         </div>
       </div>
     </div>

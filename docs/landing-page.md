@@ -199,3 +199,4 @@ ALL PASS
 - 页面：hero 元信息与安装命令 → 插件 1.3.1 / App 1.0.12；NEW 卡改为「v1.3.1 手机多附件」；客户端能力列表补手机多附件；`APK_VERSION` 兜底改 1.0.12。
 - 验证：本地 preview-landing 22 项全过；线上 `verify-download-flow` 12 项、`verify-qr`、`verify-pair-inline` 全过（Chrome 走 `--no-proxy-server`：7890 对本站与 npm registry 不通，直连可用）。
 - 注意：线上 `index.html` 原为 root 所有，ubuntu SFTP 不能覆盖；本次上传 `index.html.new` 后 `mv` 替换（旧版备份为 `index.html.bak-1.0.11`）。镜像已回 `dshmobile-landing/site/`。
+- 2026-12-28 追加：网站介绍更新 Superagent 多附件——`agent_run` 多图片（≤5 张）、多文件（≤5 个）、图片+文件混合、单次合计 ≤10 MiB；已在 YC 的 DSHmobile测试对话实测多图片（3 张）、多文件（3 个）、混合（2 图+2 文件）三组通过。
