@@ -10,7 +10,7 @@ Use your local DeepSeek Harness (DSH) from your phone: devices → session tree 
 
 > **Official website: <https://www.deepseek-claudex.cn/dshmobile/>** — download the Android client, see screenshots and read the FAQ.
 
-**Current versions**: plugin **1.3.1** · Android App **1.0.12** (Android 8.0+) · DSH **0.4.0-rc.1** supported.
+**Current versions**: plugin **1.3.1** · Android App **1.0.13** (Android 8.0+) · DSH **0.4.0-rc.1** supported.
 
 > **Beta accounts**: self-registration is closed. To get an account, open the [“Get an account” section on the website](https://www.deepseek-claudex.cn/dshmobile/#register) and scan the QR code to contact the administrator (mention “DSH Mobile 申请”). Existing accounts can log in directly.
 

@@ -36,7 +36,7 @@
 
 ### 手机 App
 
-扫描面板二维码 → [官网](https://www.deepseek-claudex.cn/dshmobile/) → 下载 Android App（当前 **1.0.12**，Android 8.0+）。
+扫描面板二维码 → [官网](https://www.deepseek-claudex.cn/dshmobile/) → 下载 Android App（当前 **1.0.13**，Android 8.0+）。
 
 ## 面板通道
 

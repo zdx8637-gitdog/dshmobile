@@ -200,3 +200,12 @@ ALL PASS
 - 验证：本地 preview-landing 22 项全过；线上 `verify-download-flow` 12 项、`verify-qr`、`verify-pair-inline` 全过（Chrome 走 `--no-proxy-server`：7890 对本站与 npm registry 不通，直连可用）。
 - 注意：线上 `index.html` 原为 root 所有，ubuntu SFTP 不能覆盖；本次上传 `index.html.new` 后 `mv` 替换（旧版备份为 `index.html.bak-1.0.11`）。镜像已回 `dshmobile-landing/site/`。
 - 2026-12-28 追加：网站介绍更新 Superagent 多附件——`agent_run` 多图片（≤5 张）、多文件（≤5 个）、图片+文件混合、单次合计 ≤10 MiB；已在 YC 的 DSHmobile测试对话实测多图片（3 张）、多文件（3 个）、混合（2 图+2 文件）三组通过。
+
+---
+
+## 10. 2026-12-28 App 1.0.13（进入会话总落最新）
+
+- 根因：进入会话时 `scrollToItem(items.lastIndex)` 在缓存/网络页尚未重组进 LazyColumn 时执行；Compose 用**旧的** `totalItemsCount` 把目标 index clamp 掉，随后新内容出现，视口停在中间（用户反馈“进来是上一次/未读的位置，不是最新”）。且 `items` 是原始事件列表（含 TurnMark、未折叠工具卡），与渲染列表 `displayItems` 条数不一致。
+- 修复：缓存/网络/重连/回前台/手动刷新/实时事件统一改为置 `pendingScroll`，在**新 `displayItems` 已重组后**滚到真正的 LazyColumn 末尾（折叠后的 displayItems + 末尾 Spacer + loadingOlder 占位）；`atBottom` 改用 `layoutInfo.totalItemsCount - 1`；「N 条新消息」胶囊用同一末尾索引。
+- 验证（AVD `dsh_phone`）：1.0.12 复现——进入测试会话 loaded 时 `first=4` 停在旧位置，长对话 `items=21 / display=8`；1.0.13 进入测试会话与主对话均显示最新消息，重复进入一致（ScrollProbe `pending-scroll target=8 total=9`）。
+- 发布文件：`DSH-Mobile-1.0.13.apk`（18,279,143 B，sha256 `f125b0e078e27acc1b387931917e7d55447a2576fa910d83d8e794ad9364f675`）；`latest.json` releasedAt `2026-12-28T15:10:12+08:00`；页面/README 版本同步为 App 1.0.13。

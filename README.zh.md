@@ -10,7 +10,7 @@
 
 > **官网：<https://www.deepseek-claudex.cn/dshmobile/>** — 下载 Android 客户端、查看界面截图和常见问题。
 
-**当前版本**：插件 **1.3.1** · Android App **1.0.12**（Android 8.0+）· 已适配 DSH **0.4.0-rc.1**。
+**当前版本**：插件 **1.3.1** · Android App **1.0.13**（Android 8.0+）· 已适配 DSH **0.4.0-rc.1**。
 
 > **内测账号**：官网「获取账号」区的自助注册已关闭。需要账号请到[官网「获取账号」区](https://www.deepseek-claudex.cn/dshmobile/#register)扫码联系管理员（备注「DSH Mobile 申请」），由管理员统一分配；已有账号可直接登录。
 

@@ -40,7 +40,7 @@ Current version: `@zdx8637/dshmobile-bridge` **1.3.1**.
 
 ### Phone app
 
-Scan the QR code on the panel → [official website](https://www.deepseek-claudex.cn/dshmobile/) → download the Android App (currently **1.0.12**, Android 8.0+).
+Scan the QR code on the panel → [official website](https://www.deepseek-claudex.cn/dshmobile/) → download the Android App (currently **1.0.13**, Android 8.0+).
 
 ## Panel channel
 
