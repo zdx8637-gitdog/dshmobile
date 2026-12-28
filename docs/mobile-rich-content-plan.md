@@ -108,4 +108,4 @@
 | `D:\p\pw-check\analyze-session.mjs` | 会话日志（多 frame zstd）逐帧解析：事件/流记录分类、reasoning 占比、体积演进 |
 | `D:\p\pw-check\analyze-toolresult.mjs` | 验证 `tool/result` 层级与 500 字符截断是否生效 |
 
-> 会话日志位置：`C:\Users\zdx86\.dsh\sessions\<cwd 编码>\<sessionId>\session.jsonl.zstd`（上万独立 zstd frame 顺序拼接，需逐帧解压）。
+> 会话日志位置：`%USERPROFILE%\.dsh\sessions\<cwd 编码>\<sessionId>\session.jsonl.zstd`（上万独立 zstd frame 顺序拼接，需逐帧解压）。

@@ -156,7 +156,7 @@ ALL PASS
 | h | **APK 0.2.19 上线（刷新失败可见化）** | ✅ **已上线（2026-09-20 20:1x）**：`versionCode 30 / versionName 0.2.19`，`DSH-Mobile-0.2.19.apk` sha256 前 32 `99bd78cec374250560c5982bc1aa527b`、13,600,617 字节（服务器与本地一致）；`latest.json`/`index.html` 兜底版本同步 0.2.19；本地 22 项 + 线上下载链路 12 项 + 二维码 + 单页配对 6 组全绿；已镜像回 `dshmobile-landing\site\` | 已完成。内容是"刷新会话失败不再静默"（`DEVICE_OFFLINE` 等提示直接告知原因），配合桥单实例保护（`docs/bridge-singleton.md`） |
 | g | **APK 0.2.18 上线（E2EE 自愈）** | ✅ **已上线（2026-09-20 19:1x）**：`versionCode 29 / versionName 0.2.18`，`DSH-Mobile-0.2.18.apk` sha256 前 32 `65db623d50edf75b4856bf04f7380498`、13,600,617 字节，服务器与本地一致；`latest.json`/`index.html` 兜底版本同步为 0.2.18；线上 **22 项 + 下载链路 12 项 + 二维码 + 单页配对 6 组** 全绿 | 已完成。内容是"对端安全身份变化时自动丢过期 pin 并回退明文"；注意措辞：**触发症状**是用户反馈的"升级后刷新不出会话"，而"必须手动「取消加密」才能刷新"是**推断、用户并未执行**（2026-09-20 晚更正，见 `D:\p\WORKFLOW.md` §6/§7.0 第 3 项） |
 
-> relay 侧的安全事项单独登记在 **`D:\p\dshmobile-private\docs\security-findings.md`**（**SEC-001：JWT 签名密钥仍是示例默认值**，影响=任意账号接管；用户 2026-09-20 决定暂缓处理，已落账）。改 relay 前先读那一条。
+> relay 侧的安全事项与运维细节单独登记在私有仓库，不在公开文档展开。改 relay 前先查阅私有仓的安全记录。
 | d | 静态兜底文案 | `index.html` 里 `<span data-ver>v0.2.x</span>` 为静态兜底，运行时由 JS 覆盖 | 无需处理（无 JS 环境才可见） |
 
 ---

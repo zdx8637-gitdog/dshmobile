@@ -4,13 +4,15 @@
 // 用法：node scripts/relay-probe.mjs [relayUrl]
 import { randomUUID } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import * as c from "../bridge/crypto.js";
 
 const relayUrl = (process.argv[2] || "https://www.deepseek-claudex.cn").replace(/\/$/, "");
-const config = JSON.parse(readFileSync("C:/Users/zdx86/.dsh-mobile/config.json", "utf8"));
+const config = JSON.parse(readFileSync(join(homedir(), ".dsh-mobile", "config.json"), "utf8"));
 const accessToken = config?.relay?.accessToken ?? "";
 let deviceId = "";
-try { deviceId = JSON.parse(readFileSync("C:/Users/zdx86/.dsh-mobile/device-id.json", "utf8"))?.deviceId ?? ""; } catch { /* 未注册 */ }
+try { deviceId = JSON.parse(readFileSync(join(homedir(), ".dsh-mobile", "device-id.json"), "utf8"))?.deviceId ?? ""; } catch { /* 未注册 */ }
 if (!accessToken) { console.log("FAIL: config.json 无 accessToken"); process.exit(1); }
 if (!deviceId) { console.log("FAIL: 未找到 deviceId（桥可能尚未 provision）"); process.exit(1); }
 
@@ -25,7 +27,7 @@ if (!e2ee.e2eePubKey || !e2ee.e2eePairingSecret || !e2ee.e2eePairingId) {
 const phone = (() => {
   // 复用探针身份（状态目录，避免污染包目录）：重复运行不换身份，
   // 若桥仍 pin 本探针则直接 e2ee.hello；否则走完整配对。
-  const idFile = "C:/Users/zdx86/.dsh-mobile/probe-identity.json";
+  const idFile = join(homedir(), ".dsh-mobile", "probe-identity.json");
   try {
     const saved = JSON.parse(readFileSync(idFile, "utf8"));
     if (saved?.pubKey && saved?.privKey && saved?.keyId) return saved;

@@ -78,7 +78,7 @@ cd D:\p\pw-check ; node check-client-bundle.mjs
 
 - **面板 harness（v4）**：布局 / 七种快照的状态与按钮可用性 / 二维码 jsQR 真解码（grant、pair）/ 过期态 / 密码语义 / 六个交互 / 主题与面板外观 / 窄版 / 遮罩关闭 / 零页面异常 —— 全绿。
 - **构建产物校验**：v4 文案、动作名、两栏栅格、`min-width:118px`、`data-appearance`、`WIDE_MIN = 1e3` 都在产物里；v3 痕迹（`dsm-cols` / `dsm-bar` / 加密配对）已清零。
-- **真实 GUI**：暗/浅两张截图（`pw-check/panel-harness/shots/v4-live-gui*.png`），本机当场为「已连接 · jy02266731 · pair 码 642515 · 通道 rpc」。
+- **真实 GUI**：暗/浅两张截图（`pw-check/panel-harness/shots/v4-live-gui*.png`，仅本地留存），本机当场为「已连接 · demo_user · pair 码 000000 · 通道 rpc」（账号与配对码为脱敏占位）。
 - 旧 v3 用例备份为 `run-panel-tests-v3.mjs.bak` / `entry-v3.jsx.bak`。
 
 ## 8. 本机部署（desktop profile 是**拷贝**，不是 junction）

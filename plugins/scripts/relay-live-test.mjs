@@ -5,13 +5,15 @@
 // 用法：node scripts/relay-live-test.mjs [relayUrl] [sessionId?]
 import { randomUUID } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import * as c from "../bridge/crypto.js";
 
 const relayUrl = (process.argv[2] || "https://www.deepseek-claudex.cn").replace(/\/$/, "");
-const config = JSON.parse(readFileSync("C:/Users/zdx86/.dsh-mobile/config.json", "utf8"));
+const config = JSON.parse(readFileSync(join(homedir(), ".dsh-mobile", "config.json"), "utf8"));
 const accessToken = config?.relay?.accessToken ?? "";
 let deviceId = "";
-try { deviceId = JSON.parse(readFileSync("C:/Users/zdx86/.dsh-mobile/device-id.json", "utf8"))?.deviceId ?? ""; } catch {}
+try { deviceId = JSON.parse(readFileSync(join(homedir(), ".dsh-mobile", "device-id.json"), "utf8"))?.deviceId ?? ""; } catch {}
 if (!accessToken || !deviceId) { console.log("FAIL: 缺少 token/deviceId"); process.exit(1); }
 
 const panel = await (await fetch("http://127.0.0.1:17653/state")).json();
@@ -19,7 +21,7 @@ const e2ee = panel?.data ?? {};
 if (!e2ee.e2eePubKey || !e2ee.e2eePairingSecret || !e2ee.e2eePairingId) { console.log("FAIL: 面板无有效 E2EE 码"); process.exit(1); }
 
 const phone = (() => {
-  const idFile = "C:/Users/zdx86/.dsh-mobile/probe-identity.json";
+  const idFile = join(homedir(), ".dsh-mobile", "probe-identity.json");
   try {
     const saved = JSON.parse(readFileSync(idFile, "utf8"));
     if (saved?.pubKey && saved?.privKey && saved?.keyId) return saved;
