@@ -217,3 +217,10 @@ ALL PASS
 - 将“注册已关闭，联系管理员获取账号”卡片的微信二维码替换为新图 `landing/shots/wechat-contact-20261228.png`（522×517，由用户提供的微信二维码 JPG 转 PNG，保留原像素）。
 - `index.html`：图片改为 `shots/wechat-contact-20261228.png`，`width/height` 改为 522×517；`.contact-qr img` 的 `object-fit` 从 `cover` 改为 `contain`，避免方形卡片裁掉二维码边缘。
 - 旧图 `shots/wechat-contact.png` 保留（未删除）；线上只上传新图 + index.html，并镜像回 `dshmobile-landing/site/`。
+
+---
+
+## 12. 2026-12-28 更新插件面板产品截图（v1.3.1）
+
+- 从最新 DSH Web GUI 重新截取 **插件 1.3.1 深色面板**（1840×1208）：演示数据 `demo_user` / 配对码 `000000` / `剩余 1:40`，版本与通道显示 `v1.3.1 · 通道 rpc（官方）`；真实账号/配对码已在 `/state` 响应层脱敏。
+- 新图：`landing/shots/pc-panel-20261228.webp`（透明圆角，约 65 KB）；`index.html` 的插件面板 `<img>` 改为新图；`docs/images/plugin-panel.jpg` 同步替换（README 用）。旧 `pc-panel.webp` 保留。
