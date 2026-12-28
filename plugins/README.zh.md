@@ -16,7 +16,7 @@
 ## 安装
 
 **需要 DSH 桌面版 0.4.0-rc.1（0.4.0 系列）。** 插件 1.3.0 起只支持 DSH 0.4，不再兼容 0.3.x 及更早版本。
-当前版本：`@zdx8637/dshmobile-bridge` **1.4.0**。
+当前版本：`@zdx8637/dshmobile-bridge` **1.3.1**。
 
 ### 升级或安装
 
@@ -24,19 +24,19 @@
 2. 粘贴带精确版本号的包名：
 
    ```
-   @zdx8637/dshmobile-bridge@1.4.0
+   @zdx8637/dshmobile-bridge@1.3.1
    ```
 
 3. 右侧 **「安装源」** 按网络情况选 `npm 官方源` 或 `中国大陆镜像源`，点安装；
 4. **重启 DSH**（宿主需要重新加载插件才会生效）；
 5. Web 左侧栏底部出现 ▶ 箭头，点开即插件面板。
 
-> ⚠️ **从旧版（插件 1.2.3 / DSH 0.3.x）升级**：先在插件管理器卸载旧插件，再把 DSH 升到 0.4.0-rc.1，装插件 1.4.0。旧版 API 已移除，不提供旧版本兼容。
+> ⚠️ **从旧版（插件 1.2.3 / DSH 0.3.x）升级**：先在插件管理器卸载旧插件，再把 DSH 升到 0.4.0-rc.1，装插件 1.3.1。旧版 API 已移除，不提供旧版本兼容。
 > ⚠️ **务必带上精确版本号**；插件没有自动更新。升级 = 在插件管理器里先卸载旧版，再安装新版包名。
 
 ### 手机 App
 
-扫描面板二维码 → [官网](https://www.deepseek-claudex.cn/dshmobile/) → 下载 Android App（当前 **1.0.11**，Android 8.0+）。
+扫描面板二维码 → [官网](https://www.deepseek-claudex.cn/dshmobile/) → 下载 Android App（当前 **1.0.12**，Android 8.0+）。
 
 ## 面板通道
 
@@ -98,7 +98,7 @@ node scripts/smoke-grant.mjs <u> <p>    # 手机授权模式冒烟
 完整三端（手机 App / relay / 协议）见主仓库
 [zdx8637-gitdog/dshmobile](https://github.com/zdx8637-gitdog/dshmobile)。
 
-## 手机端多附件（App 1.0.12 / 插件 1.4.0）
+## 手机端多附件（App 1.0.12 / 插件 1.3.1）
 
 - App 一次可多选图片和文件；先走现有 `transfers` 把每个文件落到 workspace，再在 `sessions.run` 的 payload 里带 `attachments:[{name,path}]`。
 - 桥端逐个校验并读取文件：图片 → `image` block（DSH 原生视觉）；普通文件 → DSH 0.4 `fileUploads/upload` 取 receiptId → `{type:"file",receiptId}`；所有块和文字合并为**同一条** `session/prompt`。

@@ -345,13 +345,13 @@
         <div class="hero-meta">
           <span>Android 8.0+ · 无需谷歌服务</span>
           <span>开源 · MIT</span>
-          <span>插件 1.3.0 · App 1.0.11</span>
+          <span>插件 1.3.1 · App 1.0.12</span>
         </div>
-        <a class="card" href="#superagent" style="margin-top:18px;padding:14px 16px;display:flex;gap:12px;align-items:center;text-decoration:none;border:1px solid rgba(86,134,254,.55);background:linear-gradient(135deg,rgba(86,134,254,.18),rgba(86,134,254,.04));">
+        <a class="card" href="#shots" style="margin-top:18px;padding:14px 16px;display:flex;gap:12px;align-items:center;text-decoration:none;border:1px solid rgba(86,134,254,.55);background:linear-gradient(135deg,rgba(86,134,254,.18),rgba(86,134,254,.04));">
           <span class="chip" style="margin:0;background:var(--blue-2);color:#fff;font-weight:700">NEW</span>
           <span style="line-height:1.45">
-            <b>v1.3.0 跨机文件传输</b><br />
-            <span style="color:var(--muted)">Agent 还能把本地文件带给另一台电脑上的 Agent（≤10 MiB），也能随时插队新要求 →</span>
+            <b>v1.3.1 手机多附件</b><br />
+            <span style="color:var(--muted)">手机一次可选多张图片和多个文件，合并为同一条消息发出（单次合计 ≤10 MiB）→</span>
           </span>
         </a>
       </div>
@@ -369,7 +369,7 @@
               <span class="dot r"></span><span class="dot y"></span><span class="dot g"></span>
               <button class="copy" id="copyHero">复制包名</button>
             </div>
-            <div class="term-body"><span class="p">▸</span> <span id="cmdHero">@zdx8637/dshmobile-bridge@1.3.0</span></div>
+            <div class="term-body"><span class="p">▸</span> <span id="cmdHero">@zdx8637/dshmobile-bridge@1.3.1</span></div>
           </div>
           <p class="term-note">安装方式（<b>DSH 桌面版 0.4.0-rc.1</b>）：打开 DSH → 插件管理器 → <b>「添加插件」</b> → 粘贴上面的包名（带版本号）→ 选「安装源」→ 安装 → <b>重启 DSH</b>，Web 左侧栏底部出现 ▶ 箭头，点开即插件面板。</p>
         </div>
@@ -378,8 +378,8 @@
           <div class="qr-pane">
             <div class="qr-box" id="qrHeroBox"><div id="qrHero"></div></div>
             <div class="qr-meta">
-              <b>DSH Mobile <span data-ver>v1.0.0</span></b>
-              扫码打开本页下载区，点「下载 APK」即可<br />Android 8.0+ · <span data-size>约 17 MB</span><br /><a href="#download" style="color:var(--blue-2)">或直接跳到下载区 →</a>
+              <b>DSH Mobile <span data-ver>v1.0.12</span></b>
+              扫码打开本页下载区，点「下载 APK」即可<br />Android 8.0+ · <span data-size>约 17.4 MB</span><br /><a href="#download" style="color:var(--blue-2)">或直接跳到下载区 →</a>
             </div>
           </div>
           <a class="btn btn-blue btn-lg mob-only" id="dlBtnHero" style="margin-top:16px">下载 APK</a>
@@ -403,10 +403,10 @@
           <div class="linkbox" id="linkBox"></div>
         </div>
         <div>
-          <h3 style="font-size:20px;font-weight:500">DSH Mobile <span data-ver>v1.0.0</span></h3>
+          <h3 style="font-size:20px;font-weight:500">DSH Mobile <span data-ver>v1.0.12</span></h3>
           <ul class="dl-list">
-            <li><b>版本：</b><span data-ver>v1.0.0</span>（最新）</li>
-            <li><b>包体：</b><span data-size>约 17 MB</span> · Android 8.0+ · 无需 Google 服务</li>
+            <li><b>版本：</b><span data-ver>v1.0.12</span>（最新）</li>
+            <li><b>包体：</b><span data-size>约 17.4 MB</span> · Android 8.0+ · 无需 Google 服务</li>
             <li><b>更新：</b><span data-date>2026-09-28</span></li>
           </ul>
           <a class="btn btn-blue btn-lg" id="dlBtn">
@@ -463,6 +463,7 @@
         <li><b>随时登录</b>：账号密码，或直接扫码秒登</li>
         <li><b>全局掌控</b>：哪台电脑在线、Agent 正在跑哪个子任务，一眼看清</li>
         <li><b>完整交互</b>：工具调用过程、工具结果与 Token 消耗随时可查，按住说话也能输入</li>
+        <li><b>手机多附件</b>：一次可选多张图片和多个文件，单次合计 ≤10 MiB，合并为同一条消息发给电脑上的 Agent</li>
       </ul>
 
       <div class="phones">
@@ -497,7 +498,7 @@
   <section class="sec" id="superagent">
     <div class="wrap">
       <div class="sec-head reveal">
-        <span class="chip">Superagent Harness · 1.3.0</span>
+        <span class="chip">Superagent Harness · 1.3.1</span>
         <h2>Agent 调度 Agent，<span class="hl">跨电脑协同</span></h2>
         <p class="sec-sub">笔记本性能不够？让它直接把重活派给家里的台式机。派发、等待、拿回结果全自动完成，不用配 SSH，也不用搞内网穿透。</p>
       </div>
@@ -535,7 +536,7 @@
         <div class="card step reveal">
           <div class="step-head"><span class="num">1</span><h3>装插件</h3></div>
           <p>打开 <b>DSH 桌面版（0.4.0-rc.1）</b> → 插件管理器 → 「添加插件」→ 粘贴下面的包名 → 安装，然后<b>重启 DSH</b>。</p>
-          <div class="mini-term"><span style="color:var(--blue-2)">▸</span> @zdx8637/dshmobile-bridge@1.3.0
+          <div class="mini-term"><span style="color:var(--blue-2)">▸</span> @zdx8637/dshmobile-bridge@1.3.1
             <button class="copy" style="position:absolute;top:10px;right:12px" data-copy="cmd1">复制</button>
           </div>
         </div>
@@ -627,7 +628,7 @@
 <!-- ⑩ 页脚 -->
 <footer>
   <div class="wrap">
-    <span>DSH Mobile · <span data-ver>v1.0.0</span> · 开源 MIT</span>
+    <span>DSH Mobile · <span data-ver>v1.0.12</span> · 开源 MIT</span>
     <span>服务由 <a href="https://www.deepseek-claudex.cn" target="_blank" rel="noopener" style="color:var(--muted)">deepseek-claudex.cn</a> 提供</span>
     <span>基于 DeepSeek Harness 构建 · 非官方项目</span>
     <span>访问请用 www.deepseek-claudex.cn（裸域名未配解析）</span>
@@ -641,10 +642,10 @@
 
   /* ===== 常量 ===== */
   // 版本号：线上以 ./latest.json 为准（发布 APK 时同步更新该文件）；此处的值是离线/预览兜底。
-  var APK_VERSION = "1.0.0";
+  var APK_VERSION = "1.0.12";
   var APK_FILE = "DSH-Mobile-" + APK_VERSION + ".apk";
   var PROD_ORIGIN = "https://www.deepseek-claudex.cn";
-  var NPM_CMD = "@zdx8637/dshmobile-bridge@1.3.0";
+  var NPM_CMD = "@zdx8637/dshmobile-bridge@1.3.1";
   var GITHUB = "https://github.com/zdx8637-gitdog/dshmobile";
   var params = new URLSearchParams(location.search);
 

@@ -188,3 +188,14 @@ ALL PASS
 - 插件放弃旧 DSH API 兼容：`session/page` → `session/events`；模型目录只走 `models/catalog`；token 只走 `webserver/entry-url`；补齐 0.4 `workspace/follow` 环境 / pinned / replace 帧。
 - 新增 Superagent `files`（`agent_run` / `agent_steer`）：最多 5 个，单次合计 ≤10 MiB，与 images 共用 10 MiB；走 DSH 0.4 `fileUploads/upload` 原生附件。
 - 页面文案：插件 1.2.3→1.3.0、DSH 0.3.0→0.4.0-rc.1、Superagent 文件传输；去掉旧版 0.1.7 CLI 安装提示。
+
+---
+
+## 9. 2026-12-28 手机多附件（插件 1.3.1 / App 1.0.12）
+
+- 插件 1.3.0 → **1.3.1**：手机 `sessions.run` 增加 `attachments:[{name,path}]`；图片→原生 `image` block、普通文件→DSH 0.4 `fileUploads/upload` receipt→`file` block，合并为一条 `session/prompt`；单次合计 ≤10 MiB（App + 桥各校验一次）。npm 1.3.1 尚未发布（用户用 Windows Hello 登录后发布）。
+- App 1.0.11 → **1.0.12**（versionCode 45）：一次多选图片/文件（附件条/删除/计数）、10 MiB 总量校验、已发送文件在气泡下方显示、原生 `file` block 解析。
+- 发布文件：`DSH-Mobile-1.0.12.apk`（18,279,143 B，sha256 `1cf7fe6fde9ec3507b0d01094ecc5a7d1f38242129a6e3a2a4ac410b97f4bed1`）；`latest.json` releasedAt `2026-12-28T14:26:43+08:00`。
+- 页面：hero 元信息与安装命令 → 插件 1.3.1 / App 1.0.12；NEW 卡改为「v1.3.1 手机多附件」；客户端能力列表补手机多附件；`APK_VERSION` 兜底改 1.0.12。
+- 验证：本地 preview-landing 22 项全过；线上 `verify-download-flow` 12 项、`verify-qr`、`verify-pair-inline` 全过（Chrome 走 `--no-proxy-server`：7890 对本站与 npm registry 不通，直连可用）。
+- 注意：线上 `index.html` 原为 root 所有，ubuntu SFTP 不能覆盖；本次上传 `index.html.new` 后 `mv` 替换（旧版备份为 `index.html.bak-1.0.11`）。镜像已回 `dshmobile-landing/site/`。
