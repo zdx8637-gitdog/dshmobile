@@ -1588,6 +1588,54 @@ export class Adapter {
   }
 
   /**
+   * 手机 Agent 多附件（v1.0.12）：文件已由 transfer.deliver 落盘在 workspaceRoot 里。
+   * 图片 → 原生 image block；普通文件 → DSH 0.4 fileUploads/upload 的 receipt block。
+   * 单次所有附件原始字节合计 ≤10 MiB（与 App 端一致）。
+   */
+  async uploadedAttachmentBlocks(sessionId, attachments) {
+    if (!Array.isArray(attachments) || attachments.length === 0) return { ok: true, blocks: [] };
+    const root = resolve(this.workspaceRoot);
+    let total = 0;
+    const items = [];
+    for (let i = 0; i < attachments.length; i++) {
+      const a = attachments[i];
+      if (!a || typeof a.path !== "string" || !a.path) {
+        return { ok: false, error: { code: "bad-request", message: `attachments[${i}].path is required` } };
+      }
+      let full; let st;
+      try {
+        full = resolve(a.path);
+        const rel = relative(root, full);
+        if (!rel || rel === ".." || rel.startsWith(".." + sep) || isAbsolute(rel)) throw new Error("path escapes workspace root");
+        st = await stat(full);
+      } catch (err) {
+        return { ok: false, error: { code: "attachment-unavailable", message: `attachments[${i}]: ${String(err?.message ?? err)}` } };
+      }
+      if (!st.isFile() || st.size === 0) {
+        return { ok: false, error: { code: "attachment-unavailable", message: `attachments[${i}] is not a non-empty file` } };
+      }
+      total += st.size;
+      if (total > PROMPT_FILES_MAX_TOTAL_BYTES) {
+        return { ok: false, error: { code: "attachments-too-large", message: `attachments total exceeds ${PROMPT_FILES_MAX_TOTAL_BYTES} bytes` } };
+      }
+      items.push({ full, name: typeof a.name === "string" && a.name.trim() ? a.name.trim() : basename(full) });
+    }
+    const blocks = [];
+    for (const { full, name } of items) {
+      const mediaType = sniffImageMediaType(await readFileHeader(full));
+      const bytes = await readFile(full);
+      if (mediaType) {
+        blocks.push({ type: "image", mediaType, data: bytes.toString("base64"), name });
+      } else {
+        const up = await this.uploadPromptFiles(sessionId, [{ name, data: bytes.toString("base64") }]);
+        if (!up.ok) return up;
+        blocks.push(...up.blocks);
+      }
+    }
+    return { ok: true, blocks };
+  }
+
+  /**
    * 从会话日志里找某个 attachmentId 的元数据（老 App 只给 id 时用）。
    * 只翻最近几页（最多 4 页 × 100 条），找不到就返回 null —— 不做全量扫描。
    */
@@ -2144,15 +2192,16 @@ export class Adapter {
         }
       }
       case "sessions.run": {
-        const { sessionId, content, files } = payload ?? {};
+        const { sessionId, content, files, attachments } = payload ?? {};
         if (typeof sessionId !== "string" || !Array.isArray(content) || content.length === 0) {
           return this.relay.respond(requestId, type, { ok: false, error: { code: "bad-request", message: "sessionId and content are required" } });
         }
         // ⚠ 斜杠命令路由：恰好一个 text 块且以 / 开头 → commands/execute（实测 session.prompt 不会自动执行）
         const isSlash = content.length === 1 && content[0]?.type === "text" && typeof content[0].text === "string" && content[0].text.trim().startsWith("/");
         const fileInputs = Array.isArray(files) ? files : [];
-        if (isSlash && fileInputs.length > 0) {
-          return this.relay.respond(requestId, type, { ok: false, error: { code: "bad-request", message: "files cannot be used with slash commands" } });
+        const attachmentInputs = Array.isArray(attachments) ? attachments : [];
+        if (isSlash && (fileInputs.length > 0 || attachmentInputs.length > 0)) {
+          return this.relay.respond(requestId, type, { ok: false, error: { code: "bad-request", message: "attachments/files cannot be used with slash commands" } });
         }
         // ★★ 2026-09-29：**requestId 只 mint 一次**（原来写在 `run()` 里），并**随响应回传给 App**。
         //
@@ -2165,15 +2214,27 @@ export class Adapter {
         //   官方同构：`beginSubmission()` 铸造身份 → `prompt(..., requestId)`（见 dsh-api-session-controller）。
         //   ⚠ 斜杠命令走 `commands/execute`，**没有 prompt 回声** ⇒ 回传 null（App 退回旧行为）。
         const promptId = randomUUID();
-        let promptContent = content;
-        if (fileInputs.length > 0) {
-          const up = await this.uploadPromptFiles(sessionId, fileInputs);
-          if (!up.ok) return this.relay.respond(requestId, type, { ok: false, error: up.error });
-          promptContent = [...up.blocks, ...content];
-        }
+        const makeExtraBlocks = async () => {
+          const blocks = [];
+          if (attachmentInputs.length > 0) {
+            const a = await this.uploadedAttachmentBlocks(sessionId, attachmentInputs);
+            if (!a.ok) return a;
+            blocks.push(...a.blocks);
+          }
+          if (fileInputs.length > 0) {
+            const up = await this.uploadPromptFiles(sessionId, fileInputs);
+            if (!up.ok) return up;
+            blocks.push(...up.blocks);
+          }
+          return { ok: true, blocks };
+        };
+        let extra = await makeExtraBlocks();
+        if (!extra.ok) return this.relay.respond(requestId, type, { ok: false, error: extra.error });
+        let promptContent = [...extra.blocks, ...content];
+        const promptTimeout = attachmentInputs.length + fileInputs.length > 0 ? 120_000 : 30_000;
         const run = () => isSlash
           ? this.dsh.unary("commands/execute", { agentId: sessionId, line: content[0].text.trim(), submittedAttachments: [] }, { timeoutMs: 30000 })
-          : this.dsh.unary("session/prompt", { request: { requestId: promptId, sessionId, mode: "queue", content: promptContent } }, { timeoutMs: 30000 });
+          : this.dsh.unary("session/prompt", { request: { requestId: promptId, sessionId, mode: "queue", content: promptContent } }, { timeoutMs: promptTimeout });
         let r = await run();
         if (!r.ok && r.error?.code === "session/not-found") {
           // DSH 释放了该会话（空白会话被清理或 host 重启）：用原 id + 原 cwd 原位重建/恢复后重试一次
@@ -2183,12 +2244,10 @@ export class Adapter {
           if (!re.ok) {
             return this.relay.respond(requestId, type, { ok: false, error: r.error });
           }
-          if (fileInputs.length > 0) {
-            // receipt 属于旧 Agent；重建同一 sessionId 后必须重新上传文件
-            const up = await this.uploadPromptFiles(sessionId, fileInputs);
-            if (!up.ok) return this.relay.respond(requestId, type, { ok: false, error: up.error });
-            promptContent = [...up.blocks, ...content];
-          }
+          // receipt 属于旧 Agent；重建同一 sessionId 后必须重新上传文件（图片块也一起重建）
+          extra = await makeExtraBlocks();
+          if (!extra.ok) return this.relay.respond(requestId, type, { ok: false, error: extra.error });
+          promptContent = [...extra.blocks, ...content];
           r = await run();
         }
         if (!r.ok) return this.relay.respond(requestId, type, { ok: false, error: r.error });
@@ -2252,30 +2311,41 @@ export class Adapter {
       }
       case "sessions.steer": {
         // 中途介入：对运行中的会话插入引导消息（mode=steer）
-        const { sessionId, content, files } = payload ?? {};
+        const { sessionId, content, files, attachments } = payload ?? {};
         if (!Array.isArray(content) || content.length === 0) {
           return this.relay.respond(requestId, type, { ok: false, error: { code: "bad-request", message: "content is required" } });
         }
         const fileInputs = Array.isArray(files) ? files : [];
-        let promptContent = content;
-        if (fileInputs.length > 0) {
-          const up = await this.uploadPromptFiles(sessionId, fileInputs);
-          if (!up.ok) return this.relay.respond(requestId, type, { ok: false, error: up.error });
-          promptContent = [...up.blocks, ...content];
-        }
+        const attachmentInputs = Array.isArray(attachments) ? attachments : [];
+        const makeExtraBlocks = async () => {
+          const blocks = [];
+          if (attachmentInputs.length > 0) {
+            const a = await this.uploadedAttachmentBlocks(sessionId, attachmentInputs);
+            if (!a.ok) return a;
+            blocks.push(...a.blocks);
+          }
+          if (fileInputs.length > 0) {
+            const up = await this.uploadPromptFiles(sessionId, fileInputs);
+            if (!up.ok) return up;
+            blocks.push(...up.blocks);
+          }
+          return { ok: true, blocks };
+        };
+        let extra = await makeExtraBlocks();
+        if (!extra.ok) return this.relay.respond(requestId, type, { ok: false, error: extra.error });
+        let promptContent = [...extra.blocks, ...content];
+        const promptTimeout = attachmentInputs.length + fileInputs.length > 0 ? 120_000 : 30_000;
         const req = () => ({ request: { requestId: randomUUID(), sessionId, mode: "steer", content: promptContent } });
-        let r = await this.dsh.unary("session/prompt", req(), { timeoutMs: 30000 });
+        let r = await this.dsh.unary("session/prompt", req(), { timeoutMs: promptTimeout });
         if (!r.ok && r.error?.code === "session/not-found") {
           const cwd = this.sessionCwd.get(sessionId);
           const re = await this.dsh.unary("session/create", { request: { sessionId, ...(cwd ? { cwd } : {}) } }, { timeoutMs: 30000 });
           if (!re.ok) return this.relay.respond(requestId, type, { ok: false, error: r.error });
-          if (fileInputs.length > 0) {
-            // receipt 属于旧 Agent；重建同一 sessionId 后必须重新上传文件
-            const up = await this.uploadPromptFiles(sessionId, fileInputs);
-            if (!up.ok) return this.relay.respond(requestId, type, { ok: false, error: up.error });
-            promptContent = [...up.blocks, ...content];
-          }
-          r = await this.dsh.unary("session/prompt", req(), { timeoutMs: 30000 });
+          // receipt 属于旧 Agent；重建同一 sessionId 后必须重新上传文件
+          extra = await makeExtraBlocks();
+          if (!extra.ok) return this.relay.respond(requestId, type, { ok: false, error: extra.error });
+          promptContent = [...extra.blocks, ...content];
+          r = await this.dsh.unary("session/prompt", req(), { timeoutMs: promptTimeout });
         }
         if (!r.ok) return this.relay.respond(requestId, type, { ok: false, error: r.error });
         return this.relay.respond(requestId, type, { ok: true, data: r.value });

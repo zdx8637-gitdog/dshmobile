@@ -20,7 +20,7 @@ left sidebar (cross-platform; currently adapted to DSH 0.4.0-rc.1).
 ## Install
 
 **Requires DSH desktop 0.4.0-rc.1 (the 0.4.0 line).** Since 1.3.0 the plugin supports DSH 0.4 only — 0.3.x and older are no longer compatible.
-Current version: `@zdx8637/dshmobile-bridge` **1.3.0**.
+Current version: `@zdx8637/dshmobile-bridge` **1.4.0**.
 
 ### Install or upgrade
 
@@ -28,14 +28,14 @@ Current version: `@zdx8637/dshmobile-bridge` **1.3.0**.
 2. Paste the package name with an exact version:
 
    ```
-   @zdx8637/dshmobile-bridge@1.3.0
+   @zdx8637/dshmobile-bridge@1.4.0
    ```
 
 3. Choose an **install source** on the right — `npm 官方源` (official registry) or `中国大陆镜像源` (Mainland mirror) — and install;
 4. **Restart DSH** — the host has to reload the plugin before it takes effect;
 5. A ▶ arrow appears at the bottom of the Web sidebar; click it to open the plugin panel.
 
-> ⚠️ **Upgrading from an old release (plugin 1.2.3 / DSH 0.3.x)**: uninstall the old plugin in the plugin manager, upgrade DSH to 0.4.0-rc.1, then install plugin 1.3.0. Old APIs were removed; there is no old-version compatibility path.
+> ⚠️ **Upgrading from an old release (plugin 1.2.3 / DSH 0.3.x)**: uninstall the old plugin in the plugin manager, upgrade DSH to 0.4.0-rc.1, then install plugin 1.4.0. Old APIs were removed; there is no old-version compatibility path.
 > ⚠️ **Always pin the exact version**; plugins do not auto-update. Upgrade = uninstall the old version, then install the new package name.
 
 ### Phone app
@@ -101,6 +101,13 @@ node scripts/smoke-grant.mjs <u> <p>    # phone-grant smoke test
 
 The complete three-part stack (phone App / relay / protocol) lives in the main repo
 [zdx8637-gitdog/dshmobile](https://github.com/zdx8637-gitdog/dshmobile).
+
+## Phone attachments (App 1.0.12 / plugin 1.4.0)
+
+- The App can select multiple images and files at once. It uses the existing `transfers` flow to put each file in the workspace, then sends `attachments:[{name,path}]` in the `sessions.run` payload.
+- The bridge validates and reads each file: images become `image` blocks (native DSH vision); ordinary files go through DSH 0.4 `fileUploads/upload` to a receiptId → `{type:"file",receiptId}`. All blocks and the text become **one** `session/prompt`.
+- All attachments (images + files) in one submit are capped at **10 MiB of raw bytes**; both the App picker and the bridge enforce it. After `session/not-found` recreates the same Session, files are uploaded again for fresh receipts.
+- The old single-attachment `upload.commit` path is still compatible; App 1.0.12 sends through the new batch path.
 
 ## Cross-machine agents (1.1.0+)
 
