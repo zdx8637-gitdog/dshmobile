@@ -209,3 +209,11 @@ ALL PASS
 - 修复：缓存/网络/重连/回前台/手动刷新/实时事件统一改为置 `pendingScroll`，在**新 `displayItems` 已重组后**滚到真正的 LazyColumn 末尾（折叠后的 displayItems + 末尾 Spacer + loadingOlder 占位）；`atBottom` 改用 `layoutInfo.totalItemsCount - 1`；「N 条新消息」胶囊用同一末尾索引。
 - 验证（AVD `dsh_phone`）：1.0.12 复现——进入测试会话 loaded 时 `first=4` 停在旧位置，长对话 `items=21 / display=8`；1.0.13 进入测试会话与主对话均显示最新消息，重复进入一致（ScrollProbe `pending-scroll target=8 total=9`）。
 - 发布文件：`DSH-Mobile-1.0.13.apk`（18,279,143 B，sha256 `f125b0e078e27acc1b387931917e7d55447a2576fa910d83d8e794ad9364f675`）；`latest.json` releasedAt `2026-12-28T15:10:12+08:00`；页面/README 版本同步为 App 1.0.13。
+
+---
+
+## 11. 2026-12-28 更换微信联系二维码
+
+- 将“注册已关闭，联系管理员获取账号”卡片的微信二维码替换为新图 `landing/shots/wechat-contact-20261228.png`（522×517，由用户提供的微信二维码 JPG 转 PNG，保留原像素）。
+- `index.html`：图片改为 `shots/wechat-contact-20261228.png`，`width/height` 改为 522×517；`.contact-qr img` 的 `object-fit` 从 `cover` 改为 `contain`，避免方形卡片裁掉二维码边缘。
+- 旧图 `shots/wechat-contact.png` 保留（未删除）；线上只上传新图 + index.html，并镜像回 `dshmobile-landing/site/`。
